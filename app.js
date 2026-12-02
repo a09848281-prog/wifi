@@ -8,7 +8,9 @@ const titles = {
   dashboard: "ダッシュボード",
   "access-point": "アクセスポイント",
   devices: "接続端末",
+  "network-map": "ネットワークマップ",
   sites: "サイト履歴",
+  analyzer: "通信解析",
   traffic: "通信量・制限",
   security: "Security Lab",
   reports: "レポート",
@@ -133,6 +135,37 @@ function siteTable(items, showMethod = true) {
     '</tbody></table></div>';
 }
 
+
+function networkMapView() {
+  const online = state.devices.filter((device) => device.status === "online");
+  return '<div class="notice blue">Network Mapperの画面案です。現在の端末はデモデータで、実LAN探索・機種推定・トポロジー検出はまだ動作していません。</div>' +
+    '<section class="card" style="margin-top:16px"><div class="card-head"><h2>ネットワーク構成図</h2><span class="pill amber">DEMO</span></div>' +
+    '<div class="topology-map"><div class="topology-center"><strong>WiFi Lab Gateway</strong><span>192.168.50.1 · Demo</span></div><div class="topology-connector"></div><div class="topology-nodes">' +
+    online.map((device) => '<div class="topology-node"><strong>' + escapeHtml(device.name) + '</strong><span>' + escapeHtml(device.ip) + '</span><small>' + escapeHtml(device.type) + '</small></div>').join("") +
+    '</div></div></section>' +
+    '<section class="card" style="margin-top:16px"><h2 class="section-title">検出方式（実装予定）</h2><div class="grid two-col">' +
+    '<div><h3>ローカル情報</h3><p class="small muted">近隣テーブル、mDNS、SSDPなど、許可されたネットワークで確認できる情報を組み合わせます。</p></div>' +
+    '<div><h3>機種・OSの推定</h3><p class="small muted">MACベンダーや公開された応答情報から推定します。ランダムMACや応答制限があるため、全端末・正確な機種名を保証しません。</p></div>' +
+    '</div></section>';
+}
+
+function analyzerView() {
+  const protocolRows = [
+    ["DNS", "ドメイン問い合わせ", "検出元が対応する場合"],
+    ["TLS", "暗号化通信のメタデータ", "本文・パスワードは対象外"],
+    ["TCP / UDP", "接続先IP・ポート・通信量", "メタデータのみ"],
+    ["HTTP", "検証用HTTP通信の基本情報", "許可済みラボに限定"]
+  ];
+  return '<div class="notice blue">通信解析の画面案です。現在はサンプル表示のみです。実パケットの取得・リアルタイム解析は未実装です。</div>' +
+    '<div class="grid two-col" style="margin-top:16px"><section class="card"><div class="card-head"><h2>プロトコル分類</h2><span class="pill amber">DEMO</span></div>' +
+    protocolRows.map((row, index) => '<div style="margin:14px 0"><div class="card-head"><strong style="font-size:11px">' + row[0] + '</strong><span class="small muted">' + row[1] + '</span></div><div class="progress"><span style="width:' + [72, 84, 56, 28][index] + '%"></span></div><div class="small muted" style="margin-top:5px">' + row[2] + '</div></div>').join("") +
+    '</section><section class="card"><h2 class="section-title">解析対象</h2><div class="list">' +
+    '<div class="list-item"><div class="event-icon">D</div><div class="event-body"><div class="event-title">DNSメタデータ</div><div class="event-meta">観測可能なドメインのみ</div></div></div>' +
+    '<div class="list-item"><div class="event-icon">T</div><div class="event-body"><div class="event-title">TLS / TCP / UDP</div><div class="event-meta">接続先・プロトコル・通信量</div></div></div>' +
+    '<div class="list-item"><div class="event-icon">H</div><div class="event-body"><div class="event-title">HTTP（検証用）</div><div class="event-meta">自分で用意したテスト通信に限定</div></div></div>' +
+    '</div></section></div><section class="card" style="margin-top:16px"><h2 class="section-title">解析上の制約</h2><p class="small muted">HTTPSの本文、具体的なページURL、検索語、認証情報を盗み見る機能はありません。VPNや暗号化DNSでは観測できない場合があり、取得できない情報を推測して表示しません。</p></section>';
+}
+
 function sitesView() {
   const items = [...state.siteEvents].sort((a, b) => new Date(b.observedAt) - new Date(a.observedAt));
   return '<section class="card"><div class="card-head"><div><h2>サイト履歴</h2><p class="small muted">ドメイン名と観測時刻のみ。フルURL、パス、クエリ、ページ本文は保存しません。</p></div><div class="button-row"><button class="button" data-action="export-csv">CSV出力</button></div></div>' +
@@ -184,7 +217,9 @@ function render() {
     dashboard: dashboardView,
     "access-point": accessPointView,
     devices: devicesView,
+    "network-map": networkMapView,
     sites: sitesView,
+    analyzer: analyzerView,
     traffic: trafficView,
     security: securityView,
     reports: reportsView,
