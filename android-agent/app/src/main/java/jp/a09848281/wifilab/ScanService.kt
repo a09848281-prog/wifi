@@ -140,10 +140,19 @@ class ScanService : Service() {
                     }
                 }
                 val waitMs = minOf(ROUND_TIMEOUT_MS, (deadline - System.currentTimeMillis()).coerceAtLeast(0L))
-                latch.await(waitMs, TimeUnit.MILLISECONDS)
+                try {
+                    latch.await(waitMs, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    // Preserve partial results when the user presses Stop.
+                    cancelled = true
+                }
             } finally {
                 pool.shutdownNow()
-                pool.awaitTermination(POOL_SHUTDOWN_WAIT_MS, TimeUnit.MILLISECONDS)
+                try {
+                    pool.awaitTermination(POOL_SHUTDOWN_WAIT_MS, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    cancelled = true
+                }
             }
             saveResults(found, gateway, gatewayName, mode)
             publish("ラウンド $round 完了：検出 " + found.size + " 台")
