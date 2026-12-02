@@ -24,7 +24,7 @@ class MainActivity : Activity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != ScanService.ACTION_PROGRESS) return
             val message = intent.getStringExtra(ScanService.EXTRA_MESSAGE) ?: "スキャン中"
-            runOnUiThread { status.text = message }
+            runOnUiThread { status.text = message; if (message.contains("完了") || message.contains("停止")) showSavedResults() }
         }
     }
 
