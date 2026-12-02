@@ -11,7 +11,6 @@ android {
         targetSdk = 33
         versionCode = 15
         versionName = "1.5"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
         debug {
