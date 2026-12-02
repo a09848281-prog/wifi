@@ -265,8 +265,8 @@ class MainActivity : Activity() {
                 passwordView.text = config.passphrase ?: "パスワードなし"
             } else {
                 val config = value.wifiConfiguration
-                ssidView.text = config.SSID?.removeSurrounding("\"") ?: "SSIDを取得できません"
-                passwordView.text = config.preSharedKey?.removeSurrounding("\"") ?: "パスワードを取得できません"
+                ssidView.text = config?.SSID?.removeSurrounding("\"") ?: "SSIDを取得できません"
+                passwordView.text = config?.preSharedKey?.removeSurrounding("\"") ?: "パスワードを取得できません"
             }
         } catch (error: SecurityException) {
             ssidView.text = "取得不可"
