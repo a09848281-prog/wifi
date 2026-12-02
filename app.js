@@ -1,4 +1,4 @@
-import { BYTES_PER_MB, calculateQuotaUsage, megabytesToBytes, evaluateDevicePolicy, createDomainEvent } from "./src/core.js";
+import { BYTES_PER_MB, calculateQuotaUsage, megabytesToBytes, evaluateDevicePolicy } from "./src/core.js";
 import { createInitialState, loadState, saveState, clearSavedState } from "./src/store.js";
 
 const pageContent = document.getElementById("pageContent");
@@ -63,7 +63,7 @@ function getDecision(device) {
   return evaluateDevicePolicy({
     device,
     quota: { enabled: state.policy.quotaEnabled, limitBytes: state.policy.limitBytes },
-    banMode: state.policy.banMode,
+    banMode: ban ? ban.mode : state.policy.banMode,
     banned: Boolean(ban)
   });
 }
@@ -111,7 +111,7 @@ function devicesTable(devices, controls = true) {
     devices.map((device) => {
       const usage = getUsage(device);
       const ban = getBan(device.id);
-      const policy = ban ? '<span class="pill amber">BAN設定・未適用</span>' : usage.exceeded ? '<span class="pill red">上限到達・未適用</span>' : '<span class="pill gray">通常</span>';
+      const policy = ban ? '<span class="pill amber">' + (ban.mode === "deny-wifi" ? "Wi-Fi接続拒否・未適用" : "WAN遮断・未適用") + '</span>' : !state.policy.quotaEnabled ? '<span class="pill gray">上限OFF</span>' : usage.exceeded ? '<span class="pill red">上限到達・未適用</span>' : '<span class="pill gray">通常</span>';
       return '<tr><td><span class="device-name">' + escapeHtml(device.name) + '</span><span class="subtext">' + escapeHtml(device.type) + ' · ' + escapeHtml(device.mac) + '</span></td>' +
         '<td>' + escapeHtml(device.ip) + '</td><td><span class="pill ' + (device.status === "online" ? 'green' : 'gray') + '">' + (device.status === "online" ? 'オンライン' : 'オフライン') + '</span></td>' +
         '<td>' + formatBytes(usage.usedBytes) + ' / ' + formatBytes(state.policy.limitBytes) + '</td><td>' + policy + '</td>' +
@@ -143,6 +143,7 @@ function trafficView() {
   return '<div class="grid two-col"><section class="card"><h2 class="section-title">端末ごとの通信量上限</h2><p class="small muted">RX（受信）+ TX（送信）の合計で計算します。上限到達後の実遮断には対応Agentが必要です。</p>' +
     '<form id="quotaForm" class="form-grid"><div class="field"><label for="limitMb">上限（MB / 端末）</label><input id="limitMb" name="limitMb" type="number" min="0.01" max="100000" step="0.01" value="' + (state.policy.limitBytes / BYTES_PER_MB) + '" required><span class="field-help">1 MB = 1,000,000 bytes。0.01 MB単位。</span></div>' +
     '<div class="field"><label for="resetMode">カウントのリセット</label><select id="resetMode" name="resetMode"><option value="manual"' + (state.policy.resetMode === "manual" ? ' selected' : '') + '>管理者が手動リセット</option><option value="daily"' + (state.policy.resetMode === "daily" ? ' selected' : '') + '>毎日（Agent実装後）</option><option value="session"' + (state.policy.resetMode === "session" ? ' selected' : '') + '>接続セッションごと（Agent実装後）</option></select></div>' +
+    '<div class="field"><label for="banMode">BAN方式</label><select id="banMode" name="banMode"><option value="block-internet"' + (state.policy.banMode === "block-internet" ? ' selected' : '') + '>Wi-Fi接続は維持・インターネット遮断</option><option value="deny-wifi"' + (state.policy.banMode === "deny-wifi" ? ' selected' : '') + '>Wi-Fi接続そのものを拒否</option></select><span class="field-help">端末ごとのBANボタンに適用。Agent未接続のため未適用です。</span></div>' +
     '<label class="inline-check full"><input type="checkbox" name="quotaEnabled" ' + (state.policy.quotaEnabled ? 'checked' : '') + '> 通信量上限を有効にする</label>' +
     '<div class="field full"><label>上限到達時の動作</label><select disabled><option>インターネット通信を遮断（Agent実装後）</option></select></div>' +
     '<div class="full button-row"><button class="button primary" type="submit">設定を保存</button><button class="button" type="button" data-action="reset-quotas">デモ通信量をリセット</button></div></form></section>' +
@@ -269,15 +270,12 @@ document.addEventListener("submit", (event) => {
     state.policy.limitBytes = newLimit;
     state.policy.quotaEnabled = form.get("quotaEnabled") === "on";
     state.policy.resetMode = String(form.get("resetMode") || "manual");
+    state.policy.banMode = String(form.get("banMode") || "block-internet");
     persist("通信量ポリシーを保存しました（Agent未適用）。");
     render();
   } catch (error) {
     showToast(error.message || "入力値を確認してください。");
   }
-});
-
-document.querySelectorAll(".nav-link").forEach((button) => {
-  button.addEventListener("click", () => navigate(button.dataset.view));
 });
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
