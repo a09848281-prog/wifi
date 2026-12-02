@@ -21,7 +21,7 @@ class Ipv4SubnetTest {
         assertFalse(hosts.any { text(it) == "10.0.0.7" })
     }
 
-    @Test fun /30ContainsExactlyTwoUsableAddresses() {
+    @Test fun slash30ContainsExactlyTwoUsableAddresses() {
         val hosts = Ipv4Subnet.hostAddresses(byteArrayOf(192.toByte(), 168.toByte(), 1, 2), 30)
         assertEquals(listOf("192.168.1.1", "192.168.1.2"), hosts.map(::text))
     }
@@ -33,7 +33,7 @@ class Ipv4SubnetTest {
         }
     }
 
-    @Test fun /24FirstAndLastAddressAreCorrect() {
+    @Test fun slash24FirstAndLastAddressAreCorrect() {
         val hosts = Ipv4Subnet.hostAddresses(byteArrayOf(10, 2, 3, 200.toByte()), 24)
         assertEquals("10.2.3.1", text(hosts.first()))
         assertEquals("10.2.3.254", text(hosts.last()))
@@ -63,7 +63,9 @@ class Ipv4SubnetTest {
 
     @Test fun resultsAreSortedAscending() {
         val hosts = Ipv4Subnet.hostAddresses(byteArrayOf(172.toByte(), 16, 4, 9), 29)
-        val numbers = hosts.map { it.map { b -> b.toInt() and 0xff } }
-        assertEquals(numbers.sortedWith(compareBy({ it[0] }, { it[1] }, { it[2] }, { it[3] })), numbers)
+        val numbers = hosts.map { bytes ->
+            bytes.fold(0L) { acc, byte -> (acc shl 8) or (byte.toLong() and 0xffL) }
+        }
+        assertEquals(numbers.sorted(), numbers)
     }
 }
