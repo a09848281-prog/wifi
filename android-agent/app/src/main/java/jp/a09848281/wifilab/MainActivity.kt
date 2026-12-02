@@ -1,690 +1,619 @@
 package jp.a09848281.wifilab
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.Executors
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.CountDownLatch
-import java.util.Collections
-import java.net.InetAddress
-import java.net.Inet4Address
-import android.net.NetworkCapabilities
-import java.util.Calendar
-import android.provider.Settings
-import android.net.ConnectivityManager
-import android.content.Intent
-import android.app.usage.NetworkStatsManager
-import android.app.admin.DevicePolicyManager
-import android.app.AppOpsManager
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
+import android.app.AlertDialog
+import android.content.*
 import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.Gravity
+import android.text.InputType
 import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.Toast
+import android.view.ViewGroup
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : Activity() {
-    private lateinit var wifiManager: WifiManager
-    private lateinit var statusView: TextView
-    private lateinit var ssidView: TextView
-    private lateinit var passwordView: TextView
-    private lateinit var startButton: Button
-    private lateinit var stopButton: Button
-    private lateinit var helpView: TextView
-    private lateinit var permissionView: TextView
-    private lateinit var usageView: TextView
-    private lateinit var scanStatusView: TextView
-    private lateinit var scanResultsView: TextView
-    private lateinit var quotaView: TextView
-    private lateinit var quotaInput: android.widget.EditText
-    private val preferences by lazy { getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE) }
-    private var usageQueryInProgress = false
-    private var scanInProgress = false
-    private var scanExecutor: ExecutorService? = null
+    private lateinit var status: TextView
+    private lateinit var summary: TextView
+    private lateinit var networkInfo: TextView
+    private lateinit var snmpCommunity: EditText
+    private lateinit var authorizedCheck: CheckBox
+    private lateinit var tree: ExpandableListView
+    private lateinit var apInfo: TextView
+    private lateinit var ouiInfo: TextView
+    private val treeAdapter by lazy { DeviceTreeAdapter() }
+    private var pendingApScan = false
 
-    private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
-    private var permissionRequestInProgress = false
-    private val mainHandler = Handler(Looper.getMainLooper())
-
-    private val hotspotCallback = object : WifiManager.LocalOnlyHotspotCallback() {
-        override fun onStarted(value: WifiManager.LocalOnlyHotspotReservation) {
-            runOnUiThread {
-                if (isFinishing || isDestroyed) {
-                    value.close()
-                    return@runOnUiThread
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ScanService.ACTION_PROGRESS -> {
+                    val message = intent.getStringExtra(ScanService.EXTRA_MESSAGE) ?: "スキャン中"
+                    runOnUiThread {
+                        status.text = message
+                        if (message.contains("完了") || message.contains("停止") || message.contains("エラー")) {
+                            showSavedResults()
+                        }
+                    }
                 }
-                reservation?.close()
-                reservation = value
-                showCredentials(value)
-                statusView.text = "● ローカルWi-Fi 起動中"
-                statusView.setTextColor(0xFF16865B.toInt())
-                startButton.isEnabled = false
-                stopButton.isEnabled = true
-                helpView.text = "接続端末同士とこのAndroid端末のローカル通信に使えます。通常のインターネット共有ではありません。"
-            }
-        }
-
-        override fun onStopped() {
-            runOnUiThread {
-                reservation = null
-                clearCredentials()
-                statusView.text = "● 停止しました"
-                statusView.setTextColor(0xFF68778A.toInt())
-                startButton.isEnabled = true
-                stopButton.isEnabled = false
-                helpView.text = "OSまたはユーザー操作でアクセスポイントが停止しました。必要なら再度開始してください。"
-            }
-        }
-
-        override fun onFailed(reason: Int) {
-            runOnUiThread {
-                reservation = null
-                clearCredentials()
-                statusView.text = "● 起動できませんでした（code=$reason）"
-                statusView.setTextColor(0xFFC43F4B.toInt())
-                startButton.isEnabled = true
-                stopButton.isEnabled = false
-                helpView.text = "Wi-Fi状態、他のテザリング利用、端末の同時接続制限、権限を確認してください。"
+                WifiManager.SCAN_RESULTS_AVAILABLE_ACTION -> {
+                    val updated = intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)
+                    runOnUiThread { showApResults(updated) }
+                }
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         buildUi()
-        renderInitialState()
-        refreshPermissionStatus()
+        registerReceivers()
+        refreshNetworkInfo()
+        showSavedResults()
+        requestNotificationPermissionIfNeeded()
+        OuiDatabase.initialize(this)
+        OuiDatabase.refreshAsync(this) { message ->
+            ouiInfo.text = message
+            reclassifySavedResults()
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (::permissionView.isInitialized) refreshPermissionStatus()
+        if (::networkInfo.isInitialized) refreshNetworkInfo()
     }
 
     private fun buildUi() {
-        val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
-            setBackgroundColor(0xFFF4F7FB.toInt())
+            setPadding(20, 24, 20, 24)
+            setBackgroundColor(0xFFF3F6FA.toInt())
         }
-
-        val title = TextView(this).apply {
-            text = "WiFi Lab Host"
-            textSize = 25f
+        root.addView(TextView(this).apply {
+            text = "WiFi Scanner 2.0"
+            textSize = 27f
             setTextColor(0xFF182230.toInt())
             typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }
-        root.addView(title, matchWrap())
-
-        val subtitle = TextView(this).apply {
-            text = "Galaxy A22 5G · Android 13 対応プロトタイプ"
+        })
+        root.addView(TextView(this).apply {
+            text = "許可されたローカルWi-Fiの端末・サービス・メーカー情報を調査"
             textSize = 13f
             setTextColor(0xFF68778A.toInt())
-            setPadding(0, dp(6), 0, dp(18))
-        }
-        root.addView(subtitle, matchWrap())
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(0xFFFFFFFF.toInt())
-        }
-        statusView = TextView(this).apply {
-            textSize = 16f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(0xFF68778A.toInt())
-        }
-        card.addView(statusView, matchWrap())
-
-        val description = TextView(this).apply {
-            text = "Androidの公開APIで作成できるローカル専用アクセスポイントを管理します。"
-            textSize = 12f
-            setTextColor(0xFF68778A.toInt())
-            setPadding(0, dp(8), 0, dp(14))
-        }
-        card.addView(description, matchWrap())
-
-        ssidView = makeInfoText()
-        passwordView = makeInfoText()
-        card.addView(label("SSID"))
-        card.addView(ssidView, matchWrap())
-        card.addView(label("接続パスワード"))
-        card.addView(passwordView, matchWrap())
-
-        val copyButton = Button(this).apply {
-            text = "接続情報をコピー"
-            setOnClickListener { copyCredentials() }
-        }
-        card.addView(copyButton, matchWrap())
-
-        val buttons = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        startButton = Button(this).apply {
-            text = "Wi-Fiを開始"
-            setOnClickListener { requestPermissionThenStart() }
-        }
-        stopButton = Button(this).apply {
-            text = "停止"
-            isEnabled = false
-            setOnClickListener { stopHotspot() }
-        }
-        buttons.addView(startButton, LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-            marginEnd = dp(6)
+            setPadding(0, 6, 0, 16)
         })
-        buttons.addView(stopButton, LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-            marginStart = dp(6)
-        })
-        card.addView(buttons, matchWrap())
-        root.addView(card, matchWidthWrap().apply { bottomMargin = dp(16) })
 
-        val quotaCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(0xFFFFFFFF.toInt())
-        }
-        quotaCard.addView(label("通信量ポリシー（設定値の保存）"))
-        quotaView = TextView(this).apply {
-            textSize = 12f
+        val networkCard = card()
+        networkCard.addView(label("現在のネットワーク"))
+        networkInfo = TextView(this).apply {
+            textSize = 13f
             setTextColor(0xFF182230.toInt())
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(0, 8, 0, 8)
         }
-        quotaCard.addView(quotaView, matchWrap())
-        quotaInput = android.widget.EditText(this).apply {
-            hint = "1台あたりの上限 MB（例：1）"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
-                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        networkCard.addView(networkInfo, match())
+        root.addView(networkCard, match().apply { bottomMargin = 12 })
+
+        val scanCard = card()
+        scanCard.addView(label("スキャンモード"))
+        val mode = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        mode.addView(radio("高速スキャン", MODE_FAST, true))
+        mode.addView(radio("詳細スキャン（サービス・バナーも確認）", MODE_DETAIL))
+        mode.addView(radio("超じっくりスキャン（最大10分）", MODE_DEEP))
+        scanCard.addView(mode, match())
+        scanCard.addView(label("SNMP読み取り（任意）"))
+        snmpCommunity = EditText(this).apply {
+            hint = "既に設定済みの読み取りコミュニティのみ入力"
+            textSize = 13f
             setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            filters = arrayOf(android.text.InputFilter.LengthFilter(64))
         }
-        quotaCard.addView(quotaInput, matchWrap())
-        quotaCard.addView(Button(this).apply {
-            text = "通信量上限を保存"
-            setOnClickListener { saveQuotaLimit() }
-        }, matchWrap())
-        quotaCard.addView(TextView(this).apply {
-            text = "受信 + 送信の合計で判定するための設定値です。現状のLocalOnlyHotspot APIは接続端末ごとのカウンターや遮断機能を提供しないため、この値は保存のみで実際の通信制限は行いません。"
+        scanCard.addView(snmpCommunity, match())
+        scanCard.addView(TextView(this).apply {
+            text = "※入力値は保存しません。未入力ならSNMP照会は行いません。総当たりや既定値の試行はしません。"
             textSize = 11f
-            setTextColor(0xFF8A98A9.toInt())
-            setPadding(0, dp(8), 0, 0)
-        }, matchWrap())
-        root.addView(quotaCard, matchWidthWrap().apply { bottomMargin = dp(16) })
-
-        val capabilityCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(0xFFFFFFFF.toInt())
-        }
-        capabilityCard.addView(label("権限・端末能力チェック"))
-        permissionView = TextView(this).apply {
+            setTextColor(0xFF68778A.toInt())
+            setPadding(0, 2, 0, 8)
+        })
+        authorizedCheck = CheckBox(this).apply {
+            text = "このWi-Fiは自分が管理する、または調査許可を得ています"
             textSize = 12f
-            setTextColor(0xFF43536A.toInt())
-            setPadding(0, dp(10), 0, dp(10))
         }
-        capabilityCard.addView(permissionView, matchWrap())
-        capabilityCard.addView(Button(this).apply {
-            text = "使用状況アクセス設定を開く"
-            setOnClickListener { openUsageAccessSettings() }
-        }, matchWrap())
-        capabilityCard.addView(Button(this).apply {
-            text = "権限状態を再確認"
-            setOnClickListener { refreshPermissionStatus() }
-        }, matchWrap())
-        root.addView(capabilityCard, matchWidthWrap().apply { bottomMargin = dp(14) })
-
-        val usageCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(0xFFFFFFFF.toInt())
-        }
-        usageCard.addView(label("このAndroid端末本体のWi-Fi通信量"))
-        usageView = TextView(this).apply {
-            text = "未取得"
+        scanCard.addView(authorizedCheck, match())
+        status = TextView(this).apply {
+            text = "待機中"
             textSize = 13f
-            setTextColor(0xFF182230.toInt())
-            setPadding(0, dp(10), 0, dp(10))
+            setTextColor(0xFF315B91.toInt())
+            setPadding(0, 10, 0, 10)
         }
-        usageCard.addView(usageView, matchWrap())
-        usageCard.addView(Button(this).apply {
-            text = "今日の端末通信量を取得"
-            setOnClickListener { loadDeviceWifiUsage() }
-        }, matchWrap())
-        usageCard.addView(TextView(this).apply {
-            text = "これはGalaxy A22本体全体のWi-Fi統計です。アクセスポイントに接続した別端末ごとの通信量ではありません。"
-            textSize = 11f
-            setTextColor(0xFF8A98A9.toInt())
-            setPadding(0, dp(8), 0, 0)
-        }, matchWrap())
-        root.addView(usageCard, matchWidthWrap().apply { bottomMargin = dp(14) })
+        scanCard.addView(status, match())
+        val scanButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        scanButtons.addView(Button(this).apply {
+            text = "スキャン開始"
+            setOnClickListener { startScan(mode.checkedRadioButtonId) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        scanButtons.addView(Button(this).apply {
+            text = "停止"
+            setOnClickListener { stopScan() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        scanCard.addView(scanButtons, match())
+        root.addView(scanCard, match().apply { bottomMargin = 12 })
 
-        val scanCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            setBackgroundColor(0xFFFFFFFF.toInt())
-        }
-        scanCard.addView(label("Network Mapper：接続中Wi-Fiの端末探索"))
-        scanStatusView = TextView(this).apply {
-            text = "未スキャン"
+        val resultCard = card()
+        resultCard.addView(label("端末マップ（グループをタップして展開）"))
+        summary = TextView(this).apply {
+            text = "まだ検出結果はありません"
             textSize = 12f
-            setTextColor(0xFF43536A.toInt())
-            setPadding(0, dp(8), 0, dp(8))
+            setTextColor(0xFF475569.toInt())
+            setPadding(0, 8, 0, 8)
         }
-        scanCard.addView(scanStatusView, matchWrap())
-        scanCard.addView(Button(this).apply {
-            text = "現在接続中のWi-Fiを探索"
-            setOnClickListener { scanCurrentWifiLan() }
-        }, matchWrap())
-        scanResultsView = TextView(this).apply {
-            text = "この機能は、A22がクライアントとして接続しているプライベートWi-Fiの応答端末を調べます。自分が開始したLocalOnlyHotspotの接続端末一覧を読む機能ではありません。"
-            textSize = 11f
-            setTextColor(0xFF8A98A9.toInt())
-            setPadding(0, dp(8), 0, 0)
+        resultCard.addView(summary, match())
+        tree = ExpandableListView(this).apply {
+            setAdapter(treeAdapter)
+            dividerHeight = 1
+            setGroupIndicator(null)
+            isNestedScrollingEnabled = false
         }
-        scanCard.addView(scanResultsView, matchWrap())
-        root.addView(scanCard, matchWidthWrap().apply { bottomMargin = dp(14) })
+        resultCard.addView(tree, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(480)
+        ))
+        val resultButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        resultButtons.addView(Button(this).apply {
+            text = "JSON共有"
+            setOnClickListener { shareResults(true) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        resultButtons.addView(Button(this).apply {
+            text = "CSV共有"
+            setOnClickListener { shareResults(false) }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        resultCard.addView(resultButtons, match())
+        resultCard.addView(Button(this).apply {
+            text = "前回スキャンと比較"
+            setOnClickListener { compareHistory() }
+        }, match())
+        root.addView(resultCard, match().apply { bottomMargin = 12 })
 
-        helpView = TextView(this).apply {
+        val apCard = card()
+        apCard.addView(label("周辺Wi-Fiアクセスポイント"))
+        apInfo = TextView(this).apply {
+            text = "まだAP情報を取得していません"
             textSize = 12f
-            setTextColor(0xFF36598E.toInt())
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setBackgroundColor(0xFFEAF1FF.toInt())
+            setTextColor(0xFF243247.toInt())
+            setPadding(0, 8, 0, 8)
         }
-        root.addView(helpView, matchWidthWrap())
+        apCard.addView(apInfo, match())
+        apCard.addView(Button(this).apply {
+            text = "周辺AP・チャンネルを調査"
+            setOnClickListener { startApScan() }
+        }, match())
+        root.addView(apCard, match().apply { bottomMargin = 12 })
+
+        val dbCard = card()
+        dbCard.addView(label("メーカー識別データベース"))
+        ouiInfo = TextView(this).apply {
+            text = "IEEE OUIデータベースを確認中"
+            textSize = 12f
+            setTextColor(0xFF475569.toInt())
+            setPadding(0, 8, 0, 8)
+        }
+        dbCard.addView(ouiInfo, match())
+        dbCard.addView(Button(this).apply {
+            text = "IEEEメーカーDBを更新"
+            setOnClickListener {
+                ouiInfo.text = "IEEE公開データベースを取得中…"
+                OuiDatabase.refreshAsync(this@MainActivity, force = true) { message ->
+                    ouiInfo.text = message
+                    reclassifySavedResults()
+                }
+            }
+        }, match())
+        root.addView(dbCard, match())
+
+        val scroll = ScrollView(this).apply { isFillViewport = true }
         scroll.addView(root)
         setContentView(scroll)
     }
 
-    private fun makeInfoText() = TextView(this).apply {
-        text = "—"
-        textSize = 15f
-        setTextColor(0xFF182230.toInt())
-        setPadding(0, dp(5), 0, dp(10))
-        typeface = android.graphics.Typeface.MONOSPACE
-    }
+    private fun refreshNetworkInfo() { networkInfo.text = currentNetworkSummary() }
 
-    private fun label(value: String) = TextView(this).apply {
-        text = value
-        textSize = 11f
-        setTextColor(0xFF68778A.toInt())
-        setPadding(0, dp(12), 0, 0)
-    }
-
-    private fun renderInitialState() {
-        statusView.text = "● 停止中"
-        ssidView.text = "—"
-        passwordView.text = "—"
-        helpView.text = "開始を押すとAndroidの近くのデバイス向けローカルWi-Fiを作成します。"
-        quotaInput.setText(preferences.getString(KEY_QUOTA_MB, "1") ?: "1")
-        refreshQuotaLabel()
-        startButton.isEnabled = true
-        stopButton.isEnabled = false
-    }
-
-    private fun hasUsageAccess(): Boolean {
+    private fun currentNetworkSummary(): String {
         return try {
-            val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                android.os.Process.myUid(),
-                packageName
-            ) == AppOpsManager.MODE_ALLOWED
-        } catch (_: RuntimeException) {
-            false
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return "Wi-Fi未接続"
+        val caps = cm.getNetworkCapabilities(network)
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) return "Wi-Fi未接続"
+        val lp = cm.getLinkProperties(network)
+        val ipv4 = lp?.linkAddresses?.firstOrNull { it.address is java.net.Inet4Address }
+        val ipv6 = lp?.linkAddresses?.filter { it.address is java.net.Inet6Address }
+            ?.map { it.address.hostAddress ?: "" }?.filter { it.isNotBlank() }?.take(4).orEmpty()
+        val gateway = lp?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }
+            ?.gateway?.hostAddress ?: "不明"
+        buildString {
+            append("接続中\nIPv4: ").append(ipv4?.address?.hostAddress ?: "なし")
+            append("\nIPv6: ").append(if (ipv6.isEmpty()) "なし／取得不可" else ipv6.joinToString("\n      "))
+            append("\nGateway: ").append(gateway)
+            append("\nDNS: ").append(lp?.dnsServers?.joinToString { it.hostAddress ?: "" } ?: "不明")
+        }
+    } catch (_: SecurityException) {
+        "ネットワーク情報へのアクセスが許可されていません"
+    } catch (_: Exception) {
+        "ネットワーク情報を取得できません"
         }
     }
 
-    private fun refreshPermissionStatus() {
-        if (!::permissionView.isInitialized) return
-        val nearby = if (hasRequiredPermission()) "許可済み" else "未許可"
-        val usage = if (hasUsageAccess()) "許可済み" else "未許可"
-        val isOwner = try {
-            val policy = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-            policy.isDeviceOwnerApp(packageName)
-        } catch (_: RuntimeException) {
-            false
+    private fun startScan(modeId: Int) {
+        if (!authorizedCheck.isChecked) {
+            status.text = "調査対象の管理者から許可を得ていることを確認してください。"
+            return
         }
-        val ownerText = if (isOwner) "Device Owner有効" else "通常アプリ（Device Ownerではありません）"
-        permissionView.text = "Android API：" + Build.VERSION.SDK_INT +
-            "\n付近のデバイス：" + nearby +
-            "\n使用状況アクセス：" + usage +
-            "\n端末管理権限：" + ownerText +
-            "\nroot：このアプリはrootを要求・使用しません"
-    }
-
-    private fun openUsageAccessSettings() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork
+        if (network == null || cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) {
+            status.text = "Wi-Fiに接続してから開始してください。"
+            return
+        }
+        val selected = when (modeId) {
+            MODE_DETAIL -> ScanService.MODE_DETAIL
+            MODE_DEEP -> ScanService.MODE_DEEP
+            else -> ScanService.MODE_FAST
+        }
         try {
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            val intent = Intent(this, ScanService::class.java)
+                .putExtra(ScanService.EXTRA_MODE, selected)
+                .putExtra(ScanService.EXTRA_SNMP_COMMUNITY, snmpCommunity.text.toString().trim())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+            status.text = "スキャン開始要求を送信しました"
+        } catch (e: Exception) {
+            status.text = "開始できません: " + e.javaClass.simpleName
+        }
+    }
+
+    private fun stopScan() {
+        try {
+            startService(Intent(this, ScanService::class.java).setAction(ScanService.ACTION_STOP))
+            status.text = "停止要求を送信しました"
+        } catch (e: Exception) {
+            status.text = "停止要求を送れません: " + e.javaClass.simpleName
+        }
+    }
+
+    private fun showSavedResults() {
+        if (!::tree.isInitialized) return
+        val prefs = getSharedPreferences(ScanService.PREFS, MODE_PRIVATE)
+        val raw = prefs.getString(ScanService.KEY_RESULTS, null)
+        if (raw.isNullOrBlank()) {
+            summary.text = "まだスキャン結果はありません"
+            treeAdapter.update(JSONArray())
+            return
+        }
+        try {
+            val array = JSONArray(raw)
+            val gateway = prefs.getString(ScanService.KEY_GATEWAY, "不明") ?: "不明"
+            val online = (0 until array.length()).count { array.optJSONObject(it)?.optBoolean("online") == true }
+            val offlineCandidate = (0 until array.length()).count {
+                array.optJSONObject(it)?.optString("status")?.startsWith("オフライン候補") == true
+            }
+            val unconfirmed = array.length() - online - offlineCandidate
+            summary.text = "Gateway: " + gateway + " ／ 合計 " + array.length() +
+                "台 ／ オンライン " + online + "台 ／ オフライン候補 " + offlineCandidate + "台 ／ 未確認 " + unconfirmed + "台"
+            treeAdapter.update(array)
+            for (i in 0 until treeAdapter.groupCount) tree.expandGroup(i)
         } catch (_: Exception) {
-            Toast.makeText(this, "使用状況アクセス設定を開けませんでした。設定アプリから許可してください。", Toast.LENGTH_LONG).show()
+            summary.text = "保存データを読み取れませんでした"
+            treeAdapter.update(JSONArray())
         }
     }
 
-    private fun loadDeviceWifiUsage() {
-        if (usageQueryInProgress) return
-        if (!hasUsageAccess()) {
-            usageView.text = "使用状況アクセスが未許可です。上の設定ボタンから許可してください。"
-            return
-        }
-        usageQueryInProgress = true
-        usageView.text = "今日の端末Wi-Fi統計を取得しています..."
-        Thread {
-            try {
-                val manager = getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
-                val endTime = System.currentTimeMillis()
-                val startCalendar = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val summary = manager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_WIFI,
-                    null,
-                    startCalendar.timeInMillis,
-                    endTime
-                )
-                val rxBytes = summary.rxBytes
-                val txBytes = summary.txBytes
-                mainHandler.post {
-                    usageQueryInProgress = false
-                    usageView.text = "本日（端末全体）\n受信：" + formatBytes(rxBytes) +
-                        "\n送信：" + formatBytes(txBytes) +
-                        "\n合計：" + formatBytes(Math.addExact(rxBytes, txBytes))
-                }
-            } catch (_: SecurityException) {
-                mainHandler.post {
-                    usageQueryInProgress = false
-                    usageView.text = "統計へのアクセスが拒否されました。使用状況アクセスを確認してください。"
-                }
-            } catch (error: Exception) {
-                mainHandler.post {
-                    usageQueryInProgress = false
-                    usageView.text = "通信統計を取得できませんでした：" + error.javaClass.simpleName
-                }
+    private fun reclassifySavedResults() {
+        val prefs = getSharedPreferences(ScanService.PREFS, MODE_PRIVATE)
+        val raw = prefs.getString(ScanService.KEY_RESULTS, null) ?: return
+        try {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                array.optJSONObject(i)?.let { DeviceClassifier.apply(it) }
             }
-        }.start()
+            prefs.edit().putString(ScanService.KEY_RESULTS, array.toString()).apply()
+            showSavedResults()
+        } catch (_: Exception) {}
     }
 
-    private fun formatBytes(bytes: Long): String {
-        val value = bytes.coerceAtLeast(0L)
-        return when {
-            value < 1_000L -> value.toString() + " B"
-            value < 1_000_000L -> String.format(java.util.Locale.US, "%.1f KB", value / 1_000.0)
-            else -> String.format(java.util.Locale.US, "%.2f MB", value / 1_000_000.0)
-        }
-    }
-
-    private fun scanCurrentWifiLan() {
-        if (scanInProgress) return
-        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val wifiNetwork = connectivity.allNetworks.firstOrNull { network ->
-            connectivity.getNetworkCapabilities(network)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
-        if (wifiNetwork == null) {
-            scanStatusView.text = "Wi-Fi未接続"
-            scanResultsView.text = "A22を探索したいWi-Fiに接続してから実行してください。"
+    private fun compareHistory() {
+        val prefs = getSharedPreferences(ScanService.PREFS, MODE_PRIVATE)
+        val gateway = prefs.getString(ScanService.KEY_GATEWAY, "") ?: ""
+        if (gateway.isBlank()) {
+            showMessage("履歴なし", "まず一度スキャンしてください。")
             return
         }
-
-        val properties = connectivity.getLinkProperties(wifiNetwork)
-        val linkAddress = properties?.linkAddresses?.firstOrNull {
-            it.address is Inet4Address
-        }
-        if (linkAddress == null) {
-            scanStatusView.text = "IPv4情報を取得できません"
-            scanResultsView.text = "このネットワークではIPv4アドレスを確認できませんでした。"
+        val key = ScanService.HISTORY_PREFIX + gateway.replace(Regex("[^0-9A-Za-z_.-]"), "_")
+        val history = try { JSONArray(prefs.getString(key, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        if (history.length() < 2) {
+            showMessage("比較できません", "比較には同じGatewayで2回以上のスキャンが必要です。")
             return
         }
-
-        val ownAddress = linkAddress.address as Inet4Address
-        if (!ownAddress.isSiteLocalAddress) {
-            scanStatusView.text = "プライベートLANではありません"
-            scanResultsView.text = "安全のためプライベートIPv4ネットワークだけを探索します。"
-            return
+        val currentSnapshot = history.optJSONObject(0) ?: JSONObject()
+        val previousSnapshot = history.optJSONObject(1) ?: JSONObject()
+        val current = toMap(currentSnapshot.optJSONArray("devices") ?: JSONArray())
+        val previous = toMap(previousSnapshot.optJSONArray("devices") ?: JSONArray())
+        val newlySeen = current.keys - previous.keys
+        val onlineNow = current.keys.filter {
+            current[it]?.optBoolean("online") == true && previous[it]?.optBoolean("online") != true
         }
-
-        val candidates = try {
-            Ipv4Subnet.hostAddresses(ownAddress.address, linkAddress.prefixLength)
-                .filterNot { it.contentEquals(ownAddress.address) }
-        } catch (error: IllegalArgumentException) {
-            scanStatusView.text = "探索範囲を制限しました"
-            scanResultsView.text = error.message ?: "対応するIPv4サブネットを確認できません。"
-            return
+        val offlineNow = current.keys.intersect(previous.keys).filter {
+            current[it]?.optString("status")?.startsWith("オフライン候補") == true &&
+                previous[it]?.optBoolean("online") == true
         }
-
-        if (candidates.isEmpty()) {
-            scanStatusView.text = "探索できる端末がありません"
-            return
-        }
-
-        scanInProgress = true
-        scanStatusView.text = "探索中：最大 " + candidates.size + " アドレス"
-        scanResultsView.text = "応答を確認しています。少しお待ちください。"
-
-        val executor = Executors.newFixedThreadPool(24)
-        scanExecutor = executor
-        val found = Collections.synchronizedList(mutableListOf<String>())
-        val latch = CountDownLatch(candidates.size)
-
-        candidates.forEach { bytes ->
-            executor.execute {
-                try {
-                    val address = InetAddress.getByAddress(bytes)
-                    if (address.isReachable(350)) {
-                        found.add(address.hostAddress ?: "不明なIPv4")
-                    }
-                } catch (_: Exception) {
-                    // A filtered or unreachable host is not reported as online.
-                } finally {
-                    latch.countDown()
-                }
+        val df = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM)
+        val currentDate = df.format(Date(currentSnapshot.optLong("savedAt")))
+        val previousDate = df.format(Date(previousSnapshot.optLong("savedAt")))
+        val text = buildString {
+            append("今回：").append(currentDate).append("\n前回：").append(previousDate).append("\n\n")
+            append("新しく確認：").append(newlySeen.size).append("台\n")
+            newlySeen.sorted().forEach { append("  + ").append(it).append('\n') }
+            append("\nオンライン化：").append(onlineNow.size).append("台\n")
+            onlineNow.sorted().forEach { append("  ↑ ").append(it).append('\n') }
+            append("\nオフライン候補化：").append(offlineNow.size).append("台\n")
+            offlineNow.sorted().forEach { append("  ↓ ").append(it).append('\n') }
+            if (currentSnapshot.optBoolean("completeSweep") != true) {
+                append("\n※今回のスキャンは全範囲を確認できていません。未検出端末をオフラインと断定しないでください。")
             }
         }
+        showMessage("前回スキャンとの比較", text)
+    }
 
-        Thread {
-            try {
-                latch.await(12, TimeUnit.SECONDS)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            } finally {
-                executor.shutdownNow()
-                mainHandler.post {
-                    scanInProgress = false
-                    scanExecutor = null
-                    val results = found.toList().sorted()
-                    scanStatusView.text = "探索終了：応答 " + results.size + " 台"
-                    scanResultsView.text = if (results.isEmpty()) {
-                        "応答した端末はありません。端末側Firewall、AP分離、ICMP応答制限などで検出できない場合があります。全端末の検出を保証するものではありません。"
-                    } else {
-                        results.joinToString(separator = "\n") { "• " + it } +
-                            "\n\n応答端末のみ表示しています。MACアドレスや正確な機種名はAndroidの通常権限では取得できない場合があります。"
+    private fun toMap(array: JSONArray): Map<String, JSONObject> {
+        val result = LinkedHashMap<String, JSONObject>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val ip = item.optString("ip")
+            if (ip.isNotBlank()) result[ip] = item
+        }
+        return result
+    }
+
+    private fun startApScan() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            pendingApScan = true
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), REQUEST_LOCATION)
+            return
+        }
+        val location = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !location.isLocationEnabled) {
+            apInfo.text = "Androidの位置情報サービスをONにしてから再試行してください。"
+            return
+        }
+        pendingApScan = true
+        val started = WifiChannelScanner.start(this)
+        apInfo.text = if (started) "周辺APをスキャン中…" else
+            "新しいスキャンを開始できませんでした。保存済み結果を表示します。\n" +
+                WifiChannelScanner.format(this, false)
+        if (!started) pendingApScan = false
+    }
+
+    private fun showApResults(fresh: Boolean) {
+        apInfo.text = WifiChannelScanner.format(this, fresh)
+        pendingApScan = false
+    }
+
+    private fun shareResults(asJson: Boolean) {
+        val prefs = getSharedPreferences(ScanService.PREFS, MODE_PRIVATE)
+        val raw = prefs.getString(ScanService.KEY_RESULTS, null)
+        if (raw.isNullOrBlank()) {
+            status.text = "共有できるスキャン結果がありません"
+            return
+        }
+        val content = try {
+            val array = JSONArray(raw)
+            if (asJson) {
+                JSONObject().put("appVersion", "2.0.0")
+                    .put("gateway", prefs.getString(ScanService.KEY_GATEWAY, ""))
+                    .put("createdAt", System.currentTimeMillis()).put("devices", array).toString(2)
+            } else {
+                buildString {
+                    append("ip,status,hostname,manufacturer,model,os,mac,ports,last_seen,source\n")
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val ports = item.optJSONArray("ports")?.let { p ->
+                            (0 until p.length()).joinToString(";") { p.optInt(it).toString() }
+                        } ?: ""
+                        val columns = listOf(
+                            item.optString("ip"), item.optString("status"), item.optString("hostname"),
+                            item.optString("manufacturer"), item.optString("modelGuess"), item.optString("osGuess"),
+                            item.optString("mac"), ports, item.optLong("lastSeen").toString(), item.optString("source")
+                        )
+                        append(columns.joinToString(",") { csvCell(it) }).append('\n')
                     }
                 }
             }
-        }.start()
-    }
-
-    private fun saveQuotaLimit() {
-        val megabytes = quotaInput.text.toString().trim().toDoubleOrNull()
-        if (megabytes == null) {
-            Toast.makeText(this, "MBの数値を入力してください。", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            status.text = "結果を変換できませんでした"
             return
         }
-        try {
-            val bytes = QuotaPolicy.megabytesToBytes(megabytes)
-            val stored = String.format(java.util.Locale.US, "%.3f", megabytes)
-            preferences.edit().putString(KEY_QUOTA_MB, stored).apply()
-            refreshQuotaLabel()
-            Toast.makeText(this, "上限 " + formatBytes(bytes) + " を保存しました（実遮断は未対応）。", Toast.LENGTH_LONG).show()
-        } catch (error: IllegalArgumentException) {
-            Toast.makeText(this, error.message ?: "上限値を確認してください。", Toast.LENGTH_SHORT).show()
-        } catch (_: ArithmeticException) {
-            Toast.makeText(this, "上限値が大きすぎます。", Toast.LENGTH_SHORT).show()
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, if (asJson) "WiFi Scanner JSON" else "WiFi Scanner CSV")
+            putExtra(Intent.EXTRA_TEXT, content)
+        }
+        try { startActivity(Intent.createChooser(send, "スキャン結果を共有")) }
+        catch (_: Exception) { status.text = "共有アプリを開けませんでした" }
+    }
+
+    private fun csvCell(value: String): String {
+        val trimmed = value.trimStart()
+        val safe = if (trimmed.startsWith("=") || trimmed.startsWith("+") ||
+            trimmed.startsWith("-") || trimmed.startsWith("@")) "'$value" else value
+        return "\"" + safe.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ") + "\""
+    }
+
+    private fun registerReceivers() {
+        val filter = IntentFilter(ScanService.ACTION_PROGRESS).apply {
+            addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else {
+            @Suppress("DEPRECATION")
+            registerReceiver(receiver, filter)
         }
     }
 
-    private fun refreshQuotaLabel() {
-        if (!::quotaView.isInitialized) return
-        val megabytes = preferences.getString(KEY_QUOTA_MB, "1")?.toDoubleOrNull() ?: 1.0
-        val bytes = try {
-            QuotaPolicy.megabytesToBytes(megabytes)
-        } catch (_: IllegalArgumentException) {
-            QuotaPolicy.BYTES_PER_MB
-        }
-        quotaView.text = "設定上限：" + megabytes + " MB（" + formatBytes(bytes) + "）\n状態：ローカル保存済み／別端末への強制適用なし"
-    }
-
-    private fun hasRequiredPermission(): Boolean {
-        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.NEARBY_WIFI_DEVICES
-        } else {
-            Manifest.permission.ACCESS_FINE_LOCATION
-        }
-        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun requestPermissionThenStart() {
-        if (reservation != null) return
-        if (permissionRequestInProgress) return
-        if (!hasRequiredPermission()) {
-            permissionRequestInProgress = true
-            val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Manifest.permission.NEARBY_WIFI_DEVICES
-            } else {
-                Manifest.permission.ACCESS_FINE_LOCATION
-            }
-            requestPermissions(arrayOf(permission), REQUEST_WIFI_PERMISSION)
-            return
-        }
-        startHotspot()
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun startHotspot() {
-        if (reservation != null) return
-        startButton.isEnabled = false
-        statusView.text = "● 起動要求中..."
-        statusView.setTextColor(0xFFA96512.toInt())
-        helpView.text = "Android OSにアクセスポイントの開始を要求しています。"
-        try {
-            wifiManager.startLocalOnlyHotspot(hotspotCallback, mainHandler)
-        } catch (securityError: SecurityException) {
-            startButton.isEnabled = true
-            statusView.text = "● 権限がありません"
-            helpView.text = "付近のデバイス権限を許可してから再試行してください。"
-        } catch (stateError: IllegalStateException) {
-            startButton.isEnabled = true
-            statusView.text = "● 現在開始できません"
-            helpView.text = stateError.message ?: "Wi-Fi状態を確認してください。"
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun showCredentials(value: WifiManager.LocalOnlyHotspotReservation) {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val config = value.softApConfiguration
-                ssidView.text = config.ssid ?: "SSIDを取得できません"
-                passwordView.text = config.passphrase ?: "パスワードなし"
-            } else {
-                val config = value.wifiConfiguration
-                ssidView.text = config?.SSID?.removeSurrounding("\"") ?: "SSIDを取得できません"
-                passwordView.text = config?.preSharedKey?.removeSurrounding("\"") ?: "パスワードを取得できません"
-            }
-        } catch (error: SecurityException) {
-            ssidView.text = "取得不可"
-            passwordView.text = "取得不可"
-            helpView.text = "OSのセキュリティ制限により接続情報を読み取れませんでした。"
-        }
-    }
-
-    private fun clearCredentials() {
-        ssidView.text = "—"
-        passwordView.text = "—"
-    }
-
-    private fun copyCredentials() {
-        val ssid = ssidView.text.toString()
-        val password = passwordView.text.toString()
-        if (ssid == "—" || ssid == "取得不可") {
-            Toast.makeText(this, "アクセスポイントが起動していません。", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val text = "SSID: $ssid\nPassword: $password"
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("WiFi Lab connection", text))
-        Toast.makeText(this, "接続情報をコピーしました。", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun stopHotspot() {
-        try {
-            reservation?.close()
-        } catch (error: RuntimeException) {
-            Toast.makeText(this, "停止時にエラーが発生しました。", Toast.LENGTH_SHORT).show()
-        } finally {
-            reservation = null
-            clearCredentials()
-            statusView.text = "● 停止要求済み"
-            statusView.setTextColor(0xFF68778A.toInt())
-            startButton.isEnabled = true
-            stopButton.isEnabled = false
-            helpView.text = "アクセスポイントの停止をOSへ要求しました。"
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode != REQUEST_WIFI_PERMISSION) return
-        permissionRequestInProgress = false
-        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            startHotspot()
-        } else {
-            statusView.text = "● 権限が拒否されました"
-            helpView.text = "付近のデバイス権限が必要です。Androidのアプリ設定から許可できます。"
-            startButton.isEnabled = true
+        if (requestCode == REQUEST_NOTIFICATIONS && grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
+            status.text = "通知は許可されていません。進捗通知が表示されない場合があります。"
+        } else if (requestCode == REQUEST_LOCATION) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && pendingApScan) {
+                startApScan()
+            } else {
+                pendingApScan = false
+                apInfo.text = "周辺AP調査には位置情報権限が必要です。"
+            }
         }
     }
+
+    private inner class DeviceTreeAdapter : BaseExpandableListAdapter() {
+        private val online = ArrayList<JSONObject>()
+        private val offline = ArrayList<JSONObject>()
+        private val unknown = ArrayList<JSONObject>()
+
+        fun update(array: JSONArray) {
+            online.clear()
+            offline.clear()
+            unknown.clear()
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                when {
+                    item.optBoolean("online") -> online.add(item)
+                    item.optString("status").startsWith("オフライン候補") -> offline.add(item)
+                    else -> unknown.add(item)
+                }
+            }
+            notifyDataSetChanged()
+        }
+
+        override fun getGroupCount() = 3
+        override fun getChildrenCount(groupPosition: Int) = when (groupPosition) {
+            0 -> online.size
+            1 -> offline.size
+            else -> unknown.size
+        }
+        override fun getGroup(groupPosition: Int): Any = when (groupPosition) {
+            0 -> "オンライン (" + online.size + ")"
+            1 -> "オフライン候補 (" + offline.size + ")"
+            else -> "未確認 (" + unknown.size + ")"
+        }
+        override fun getChild(groupPosition: Int, childPosition: Int): Any = when (groupPosition) {
+            0 -> online[childPosition]
+            1 -> offline[childPosition]
+            else -> unknown[childPosition]
+        }
+        override fun getGroupId(groupPosition: Int) = groupPosition.toLong()
+        override fun getChildId(groupPosition: Int, childPosition: Int) = groupPosition * 10000L + childPosition
+        override fun hasStableIds() = false
+        override fun isChildSelectable(groupPosition: Int, childPosition: Int) = true
+
+        override fun getGroupView(groupPosition: Int, isExpanded: Boolean, convertView: View?, parent: ViewGroup): View {
+            return (convertView as? TextView ?: TextView(this@MainActivity)).apply {
+                text = getGroup(groupPosition).toString()
+                textSize = 15f
+                setTextColor(0xFF182230.toInt())
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setPadding(12, 15, 12, 15)
+                setBackgroundColor(0xFFE8EEF5.toInt())
+            }
+        }
+
+        override fun getChildView(
+            groupPosition: Int, childPosition: Int, isLastChild: Boolean,
+            convertView: View?, parent: ViewGroup
+        ): View {
+            val item = getChild(groupPosition, childPosition) as JSONObject
+            val upnp = item.optJSONObject("upnp") ?: JSONObject()
+            val snmp = item.optJSONObject("snmp") ?: JSONObject()
+            val title = item.optString("hostname").ifBlank { item.optString("netbiosName") }
+                .ifBlank { upnp.optString("friendlyName") }.ifBlank { item.optString("ip") }
+            val ports = item.optJSONArray("ports")?.let { p ->
+                (0 until p.length()).joinToString(",") { p.optInt(it).toString() }
+            } ?: ""
+            val serviceNames = item.optJSONArray("services")?.let { a ->
+                (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("type") }.distinct().joinToString(",")
+            } ?: ""
+            val evidence = item.optJSONArray("evidence")?.let { a ->
+                (0 until a.length()).map { a.optString(it) }.joinToString("\n")
+            } ?: ""
+            val banners = item.optJSONArray("banners")?.let { a ->
+                (0 until a.length()).map { a.optString(it) }.joinToString("\n")
+            } ?: ""
+            val detail = buildString {
+                append("端末: ").append(title).append('\n')
+                append("IP: ").append(item.optString("ip")).append("  状態: ").append(item.optString("status")).append('\n')
+                append("メーカー: ").append(item.optString("manufacturer").ifBlank { "不明" }).append('\n')
+                append("機種候補: ").append(item.optString("modelGuess").ifBlank { "不明" }).append('\n')
+                if (upnp.optString("modelDescription").isNotBlank()) append("説明: ").append(upnp.optString("modelDescription")).append('\n')
+                append("OS候補: ").append(item.optString("osGuess").ifBlank { "不明" })
+                    .append("（信頼度: ").append(item.optString("confidence", "低")).append("）\n")
+                append("MAC: ").append(item.optString("mac").ifBlank { "取得不可" }).append('\n')
+                append("TCPポート: ").append(ports.ifBlank { "なし／未確認" }).append('\n')
+                if (serviceNames.isNotBlank()) append("mDNSサービス: ").append(serviceNames).append('\n')
+                if (item.optString("ssdpServer").isNotBlank()) append("UPnP/SSDP: ").append(item.optString("ssdpServer")).append('\n')
+                if (item.optString("netbiosName").isNotBlank()) append("NetBIOS名: ").append(item.optString("netbiosName")).append('\n')
+                if (snmp.optString("sysName").isNotBlank()) append("SNMP名: ").append(snmp.optString("sysName")).append('\n')
+                if (snmp.optString("sysDescr").isNotBlank()) append("SNMP説明: ").append(snmp.optString("sysDescr")).append('\n')
+                if (banners.isNotBlank()) append("サービス応答: \n").append(banners).append('\n')
+                if (evidence.isNotBlank()) append("推定根拠:\n").append(evidence).append('\n')
+                append("最終確認: ").append(if (item.optLong("lastSeen") > 0)
+                    DateFormat.getDateTimeInstance().format(Date(item.optLong("lastSeen"))) else "不明")
+            }
+            return (convertView as? TextView ?: TextView(this@MainActivity)).apply {
+                this.text = detail
+                textSize = 12f
+                setTextColor(0xFF243247.toInt())
+                setPadding(20, 12, 12, 12)
+                setBackgroundColor(0xFFFFFFFF.toInt())
+            }
+        }
+    }
+
+    private fun showMessage(title: String, message: String) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(message)
+            .setPositiveButton("閉じる", null).show()
+    }
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(14, 12, 14, 12)
+        setBackgroundColor(0xFFFFFFFF.toInt())
+    }
+    private fun label(value: String) = TextView(this).apply {
+        text = value; textSize = 12f; setTextColor(0xFF68778A.toInt())
+    }
+    private fun radio(value: String, id: Int, checked: Boolean = false) = RadioButton(this).apply {
+        text = value; this.id = id; isChecked = checked; textSize = 13f
+    }
+    private fun match() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        reservation?.close()
-        reservation = null
-        scanExecutor?.shutdownNow()
-        scanExecutor = null
+        try { unregisterReceiver(receiver) } catch (_: Exception) {}
         super.onDestroy()
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-    private fun matchWrap() = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT
-    )
-    private fun matchWidthWrap() = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT
-    )
-
     companion object {
-        private const val REQUEST_WIFI_PERMISSION = 1001
-        private const val PREFERENCES_NAME = "wifi_lab_preferences"
-        private const val KEY_QUOTA_MB = "per_device_quota_mb"
+        private const val MODE_FAST = 1
+        private const val MODE_DETAIL = 2
+        private const val MODE_DEEP = 3
+        private const val REQUEST_NOTIFICATIONS = 42
+        private const val REQUEST_LOCATION = 43
     }
 }

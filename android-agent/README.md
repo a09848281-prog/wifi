@@ -1,60 +1,50 @@
-# Android Agent
+# WiFi Scanner 2.0 — Android
 
-Target test device: **Samsung Galaxy A22 5G / Android 13**.
+対象: Samsung Galaxy A22 5G / Android 13 を主対象とする、許可済みLAN向けネットワーク情報ビューアーです。
 
-## v0.2.3 included in this repository
+## 主な機能
+- 現在接続中のWi-FiのIPv4 / IPv6 / Gateway / DNS表示
+- IPv4 /24〜/30に限定した端末探索（最大254アドレス）
+- 高速 / 詳細 / 最大10分の継続スキャン
+- mDNS / DNS-SDサービス探索
+- SSDP / UPnPデバイス情報取得
+- IEEE MA-L OUIメーカーDBの更新・オフラインキャッシュ
+- 限定TCPサービスバナー、NetBIOS名
+- 任意の既知SNMPv2c read-only communityによるGET
+- OS・機器種別・モデル候補と判定根拠・信頼度
+- オンライン / オフライン候補 / 未確認の状態
+- 折りたたみネットワークツリー、履歴比較
+- 周辺APのSSID / BSSID / チャンネル / RSSI / セキュリティ表示
+- JSON / CSV共有
 
-- Kotlin Android app project under `android-agent/`.
-- Runtime permission request for Android 13 Nearby Wi-Fi Devices.
-- Start / stop using the public `WifiManager.startLocalOnlyHotspot` API.
-- Display the SSID and passphrase returned by Android.
-- Handle `onStarted`, `onStopped`, and `onFailed` callbacks.
-- Do not write Wi-Fi credentials to logs or persistent storage.
-- Unit-tested 1 MB = 1,000,000 byte quota calculation.
-- Permission diagnostics for Nearby Wi-Fi Devices, Usage Access, and Device Owner state.
-- Optional Usage Access settings shortcut and today's device-wide Wi-Fi byte summary.
-- Bounded IPv4 discovery on the Wi-Fi network to which the phone is currently connected (ICMP reachability only; no port scanning).
-- Saved per-device traffic quota target in local app preferences (configuration only; does not block other clients).
-- Saved per-device quota value in app preferences (policy configuration only; not active enforcement).
+## 権限
+- INTERNET / ACCESS_NETWORK_STATE: LAN通信と接続状態
+- ACCESS_WIFI_STATE / CHANGE_WIFI_STATE: Wi-Fi情報とAPスキャン
+- ACCESS_FINE_LOCATION: Androidが周辺APスキャン結果を返すために必要
+- CHANGE_WIFI_MULTICAST_STATE: mDNS / SSDPマルチキャスト受信
+- FOREGROUND_SERVICE / POST_NOTIFICATIONS: 継続スキャン通知
+- FOREGROUND_SERVICE_CONNECTED_DEVICE: Android 14以降のconnectedDevice型Foreground Service互換
 
-## Important Android platform limits
+AP一覧の取得にはAndroidの位置情報サービスもONにする必要があります。OSによるWi-Fiスキャン頻度制限があります。
 
-The app uses `WifiManager.startLocalOnlyHotspot`. Android documents that this creates a local-only Wi-Fi network and **does not provide Internet access**. Therefore this app cannot claim to replace normal Android tethering.
+## 検出仕様
+- IPv4探索は接続中Wi-FiのプライベートIPv4 /24〜/30だけです。
+- mDNS / SSDP探索は現在のWi-Fiネットワークでのみ行います。
+- UPnP LOCATIONからのHTTP取得は同一サブネットの数値IPv4アドレスだけを許可し、リダイレクトを追いません。
+- バナー取得は既に応答のあった端末の限定ポートだけです。
+- SNMPは利用者が既知のread-only communityを入力した場合だけGETを送ります。値は保存しません。
+- OUIはメーカー割当の推定です。プライベートMAC/ランダムMACではメーカーが判明しないことがあります。
+- OS/モデルは返ってきた情報から候補を推定します。ポート番号のみでは型番を断定しません。
+- 完全な範囲スキャンを終了できなかった場合、未検出端末はオフライン確定でなく「未確認」です。
+- IPv6アドレスは表示し、mDNSサービスで特定できたIPv6端末を記録します。IPv6の巨大なサブネットを走査しません。
 
-A regular third-party Android app cannot start and control the system's Internet tethering as if it were a privileged Settings application. Client association lists, per-client byte counters, and reliable per-client WAN firewall enforcement are not exposed by the LocalOnlyHotspot public API.
-
-Android `NetworkStatsManager` device-wide statistics require the special Usage Access app-op. The app now provides a shortcut to Android's Usage Access settings and can display today's total Wi-Fi bytes for the Galaxy itself when the OS allows the query. This is the host phone's aggregate usage, not a per-hotspot-client counter. It does not identify or enforce quotas for each connected client.
-
-This app therefore does not claim to:
-- see every device joined to the hotspot;
-- enforce a 1 MB quota for each connected client;
-- ban devices from the OS hotspot;
-- share mobile data / internet through LocalOnlyHotspot;
-- monitor other devices' browsing URLs or passwords.
-
-Those functions require supported OS / OEM privileged APIs or a separate network gateway architecture. They remain unimplemented until proven on the target device.
-
-## LAN discovery
-
-The current scanner runs only while this phone is connected as a Wi-Fi client to a private IPv4 network with a /24 to /30 prefix. It uses ICMP reachability checks, does not scan ports, and may miss devices that ignore ping or are isolated by the access point. It does not list clients of the LocalOnlyHotspot created by this app.
-
-## Build
-
-From this directory:
-
-    gradle :app:assembleDebug
+## ビルド
+    cd android-agent
     gradle :app:testDebugUnitTest
+    gradle :app:assembleDebug
 
-The workflow `.github/workflows/android-agent.yml` builds and uploads a debug APK artifact named `wifi-lab-android-debug-apk`.
+GitHub Actions:
+- Workflow: Android Network Scanner CI
+- Artifact: wifi-scanner-v2.0-debug-apk
 
-## Install and test on the Galaxy A22 5G
-
-1. Download `wifi-lab-android-debug-apk` from the successful GitHub Actions run.
-2. Install `app-debug.apk` on the Galaxy A22 5G.
-3. Open **WiFi Lab Host**.
-4. Tap **Wi-Fiを開始** and allow **付近のデバイス**.
-5. Confirm Android reports the hotspot as started and displays the SSID/password.
-6. Connect a second device and verify it joins the local-only network. It will not have Internet access through this hotspot.
-7. Tap **停止** and confirm the hotspot closes.
-
-Do not test on a production network. Do not assume that a successful build means the app has been tested on the physical phone.
+APKがビルド成功してもGalaxy A22 5G実機の動作確認を意味しません。画面OFF、10分スキャン、停止操作、AP一覧権限、別端末・別Wi-Fiで検証してください。
