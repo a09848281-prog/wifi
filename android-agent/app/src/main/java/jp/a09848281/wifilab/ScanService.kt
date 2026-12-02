@@ -195,7 +195,7 @@ class ScanService : Service() {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
         val stopIntent = Intent(this, ScanService::class.java).setAction(ACTION_STOP)
         val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+            (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         val stopPending = PendingIntent.getService(this, 7002, stopIntent, pendingFlags)
         return builder.setContentTitle("WiFi Scanner")
             .setContentText(text.take(120))
@@ -206,7 +206,7 @@ class ScanService : Service() {
     }
 
     private fun stopForegroundCompat() {
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else stopForeground(true)
     }
 
     override fun onDestroy() {
