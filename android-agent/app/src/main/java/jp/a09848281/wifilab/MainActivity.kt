@@ -300,10 +300,10 @@ class MainActivity : Activity() {
         }
         val ownerText = if (isOwner) "Device Owner有効" else "通常アプリ（Device Ownerではありません）"
         permissionView.text = "Android API：" + Build.VERSION.SDK_INT +
-            "\\n付近のデバイス：" + nearby +
-            "\\n使用状況アクセス：" + usage +
-            "\\n端末管理権限：" + ownerText +
-            "\\nroot：このアプリはrootを要求・使用しません"
+            "\n付近のデバイス：" + nearby +
+            "\n使用状況アクセス：" + usage +
+            "\n端末管理権限：" + ownerText +
+            "\nroot：このアプリはrootを要求・使用しません"
     }
 
     private fun openUsageAccessSettings() {
@@ -351,9 +351,9 @@ class MainActivity : Activity() {
                 stats = null
                 mainHandler.post {
                     usageQueryInProgress = false
-                    usageView.text = "本日（端末全体）\\n受信：" + formatBytes(rxBytes) +
-                        "\\n送信：" + formatBytes(txBytes) +
-                        "\\n合計：" + formatBytes(Math.addExact(rxBytes, txBytes))
+                    usageView.text = "本日（端末全体）\n受信：" + formatBytes(rxBytes) +
+                        "\n送信：" + formatBytes(txBytes) +
+                        "\n合計：" + formatBytes(Math.addExact(rxBytes, txBytes))
                 }
             } catch (error: SecurityException) {
                 stats?.close()
