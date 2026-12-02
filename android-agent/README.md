@@ -2,7 +2,7 @@
 
 Target test device: **Samsung Galaxy A22 5G / Android 13**.
 
-## v0.2.1 included in this repository
+## v0.2.2 included in this repository
 
 - Kotlin Android app project under `android-agent/`.
 - Runtime permission request for Android 13 Nearby Wi-Fi Devices.
@@ -13,6 +13,7 @@ Target test device: **Samsung Galaxy A22 5G / Android 13**.
 - Unit-tested 1 MB = 1,000,000 byte quota calculation.
 - Permission diagnostics for Nearby Wi-Fi Devices, Usage Access, and Device Owner state.
 - Optional Usage Access settings shortcut and today's device-wide Wi-Fi byte summary.
+- Bounded IPv4 discovery on the Wi-Fi network to which the phone is currently connected (ICMP reachability only; no port scanning).
 - Saved per-device quota value in app preferences (policy configuration only; not active enforcement).
 
 ## Important Android platform limits
@@ -31,6 +32,10 @@ This app therefore does not claim to:
 - monitor other devices' browsing URLs or passwords.
 
 Those functions require supported OS / OEM privileged APIs or a separate network gateway architecture. They remain unimplemented until proven on the target device.
+
+## LAN discovery
+
+The current scanner runs only while this phone is connected as a Wi-Fi client to a private IPv4 network with a /24 to /30 prefix. It uses ICMP reachability checks, does not scan ports, and may miss devices that ignore ping or are isolated by the access point. It does not list clients of the LocalOnlyHotspot created by this app.
 
 ## Build
 

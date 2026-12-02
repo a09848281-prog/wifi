@@ -3,6 +3,14 @@ package jp.a09848281.wifilab
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.CountDownLatch
+import java.util.Collections
+import java.net.InetAddress
+import java.net.Inet4Address
+import android.net.NetworkCapabilities
 import java.util.Calendar
 import android.provider.Settings
 import android.net.ConnectivityManager
@@ -38,7 +46,11 @@ class MainActivity : Activity() {
     private lateinit var helpView: TextView
     private lateinit var permissionView: TextView
     private lateinit var usageView: TextView
+    private lateinit var scanStatusView: TextView
+    private lateinit var scanResultsView: TextView
     private var usageQueryInProgress = false
+    private var scanInProgress = false
+    private var scanExecutor: ExecutorService? = null
 
     private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
     private var permissionRequestInProgress = false
@@ -240,6 +252,32 @@ class MainActivity : Activity() {
         }, matchWrap())
         root.addView(usageCard, matchWidthWrap().apply { bottomMargin = dp(14) })
 
+        val scanCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(0xFFFFFFFF.toInt())
+        }
+        scanCard.addView(label("Network Mapper：接続中Wi-Fiの端末探索"))
+        scanStatusView = TextView(this).apply {
+            text = "未スキャン"
+            textSize = 12f
+            setTextColor(0xFF43536A.toInt())
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        scanCard.addView(scanStatusView, matchWrap())
+        scanCard.addView(Button(this).apply {
+            text = "現在接続中のWi-Fiを探索"
+            setOnClickListener { scanCurrentWifiLan() }
+        }, matchWrap())
+        scanResultsView = TextView(this).apply {
+            text = "この機能は、A22がクライアントとして接続しているプライベートWi-Fiの応答端末を調べます。自分が開始したLocalOnlyHotspotの接続端末一覧を読む機能ではありません。"
+            textSize = 11f
+            setTextColor(0xFF8A98A9.toInt())
+            setPadding(0, dp(8), 0, 0)
+        }
+        scanCard.addView(scanResultsView, matchWrap())
+        root.addView(scanCard, matchWidthWrap().apply { bottomMargin = dp(14) })
+
         helpView = TextView(this).apply {
             textSize = 12f
             setTextColor(0xFF36598E.toInt())
@@ -380,6 +418,97 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun scanCurrentWifiLan() {
+        if (scanInProgress) return
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val wifiNetwork = connectivity.allNetworks.firstOrNull { network ->
+            connectivity.getNetworkCapabilities(network)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+        if (wifiNetwork == null) {
+            scanStatusView.text = "Wi-Fi未接続"
+            scanResultsView.text = "A22を探索したいWi-Fiに接続してから実行してください。"
+            return
+        }
+
+        val properties = connectivity.getLinkProperties(wifiNetwork)
+        val linkAddress = properties?.linkAddresses?.firstOrNull {
+            it.address is Inet4Address
+        }
+        if (linkAddress == null) {
+            scanStatusView.text = "IPv4情報を取得できません"
+            scanResultsView.text = "このネットワークではIPv4アドレスを確認できませんでした。"
+            return
+        }
+
+        val ownAddress = linkAddress.address as Inet4Address
+        if (!ownAddress.isSiteLocalAddress) {
+            scanStatusView.text = "プライベートLANではありません"
+            scanResultsView.text = "安全のためプライベートIPv4ネットワークだけを探索します。"
+            return
+        }
+
+        val candidates = try {
+            Ipv4Subnet.hostAddresses(ownAddress.address, linkAddress.prefixLength)
+                .filterNot { it.contentEquals(ownAddress.address) }
+        } catch (error: IllegalArgumentException) {
+            scanStatusView.text = "探索範囲を制限しました"
+            scanResultsView.text = error.message ?: "対応するIPv4サブネットを確認できません。"
+            return
+        }
+
+        if (candidates.isEmpty()) {
+            scanStatusView.text = "探索できる端末がありません"
+            return
+        }
+
+        scanInProgress = true
+        scanStatusView.text = "探索中：最大 " + candidates.size + " アドレス"
+        scanResultsView.text = "応答を確認しています。少しお待ちください。"
+
+        val executor = Executors.newFixedThreadPool(24)
+        scanExecutor = executor
+        val found = Collections.synchronizedList(mutableListOf<String>())
+        val latch = CountDownLatch(candidates.size)
+
+        candidates.forEach { bytes ->
+            executor.execute {
+                try {
+                    val address = InetAddress.getByAddress(bytes)
+                    if (address.isReachable(350)) {
+                        found.add(address.hostAddress ?: "不明なIPv4")
+                    }
+                } catch (_: Exception) {
+                    // A filtered or unreachable host is not reported as online.
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+
+        Thread {
+            try {
+                latch.await(12, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                executor.shutdownNow()
+                mainHandler.post {
+                    scanInProgress = false
+                    scanExecutor = null
+                    val results = found.toList().sorted()
+                    scanStatusView.text = "探索終了：応答 " + results.size + " 台"
+                    scanResultsView.text = if (results.isEmpty()) {
+                        "応答した端末はありません。端末側Firewall、AP分離、ICMP応答制限などで検出できない場合があります。全端末の検出を保証するものではありません。"
+                    } else {
+                        results.joinToString(separator = "\n") { "• " + it } +
+                            "\n\n応答端末のみ表示しています。MACアドレスや正確な機種名はAndroidの通常権限では取得できない場合があります。"
+                    }
+                }
+            }
+        }.start()
+    }
+
     private fun hasRequiredPermission(): Boolean {
         val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.NEARBY_WIFI_DEVICES
@@ -498,6 +627,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         reservation?.close()
         reservation = null
+        scanExecutor?.shutdownNow()
+        scanExecutor = null
         super.onDestroy()
     }
 

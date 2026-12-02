@@ -11,8 +11,8 @@ android {
         applicationId = "jp.a09848281.wifilab"
         minSdk = 26
         targetSdk = 33
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.2.2"
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }
 
