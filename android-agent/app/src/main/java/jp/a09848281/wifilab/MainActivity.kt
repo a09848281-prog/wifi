@@ -314,6 +314,7 @@ class MainActivity : Activity() {
     companion object {
         private const val MODE_FAST = 1
         private const val MODE_DETAIL = 2
+        private const val MODE_DEEP = 3
         private const val REQUEST_NOTIFICATIONS = 42
     }
 }
