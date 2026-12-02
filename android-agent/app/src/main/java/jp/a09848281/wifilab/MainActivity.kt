@@ -3,6 +3,14 @@ package jp.a09848281.wifilab
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import java.util.Calendar
+import android.provider.Settings
+import android.net.ConnectivityManager
+import android.content.Intent
+import android.app.usage.NetworkStatsManager
+import android.app.usage.NetworkStats
+import android.app.admin.DevicePolicyManager
+import android.app.AppOpsManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -28,6 +36,9 @@ class MainActivity : Activity() {
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
     private lateinit var helpView: TextView
+    private lateinit var permissionView: TextView
+    private lateinit var usageView: TextView
+    private var usageQueryInProgress = false
 
     private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
     private var permissionRequestInProgress = false
@@ -81,6 +92,12 @@ class MainActivity : Activity() {
         wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         buildUi()
         renderInitialState()
+        refreshPermissionStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::permissionView.isInitialized) refreshPermissionStatus()
     }
 
     private fun buildUi() {
@@ -176,6 +193,53 @@ class MainActivity : Activity() {
         }, matchWrap())
         root.addView(quotaCard, matchWidthWrap().apply { bottomMargin = dp(16) })
 
+        val capabilityCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(0xFFFFFFFF.toInt())
+        }
+        capabilityCard.addView(label("権限・端末能力チェック"))
+        permissionView = TextView(this).apply {
+            textSize = 12f
+            setTextColor(0xFF43536A.toInt())
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        capabilityCard.addView(permissionView, matchWrap())
+        capabilityCard.addView(Button(this).apply {
+            text = "使用状況アクセス設定を開く"
+            setOnClickListener { openUsageAccessSettings() }
+        }, matchWrap())
+        capabilityCard.addView(Button(this).apply {
+            text = "権限状態を再確認"
+            setOnClickListener { refreshPermissionStatus() }
+        }, matchWrap())
+        root.addView(capabilityCard, matchWidthWrap().apply { bottomMargin = dp(14) })
+
+        val usageCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            setBackgroundColor(0xFFFFFFFF.toInt())
+        }
+        usageCard.addView(label("このAndroid端末本体のWi-Fi通信量"))
+        usageView = TextView(this).apply {
+            text = "未取得"
+            textSize = 13f
+            setTextColor(0xFF182230.toInt())
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        usageCard.addView(usageView, matchWrap())
+        usageCard.addView(Button(this).apply {
+            text = "今日の端末通信量を取得"
+            setOnClickListener { loadDeviceWifiUsage() }
+        }, matchWrap())
+        usageCard.addView(TextView(this).apply {
+            text = "これはGalaxy A22本体全体のWi-Fi統計です。アクセスポイントに接続した別端末ごとの通信量ではありません。"
+            textSize = 11f
+            setTextColor(0xFF8A98A9.toInt())
+            setPadding(0, dp(8), 0, 0)
+        }, matchWrap())
+        root.addView(usageCard, matchWidthWrap().apply { bottomMargin = dp(14) })
+
         helpView = TextView(this).apply {
             textSize = 12f
             setTextColor(0xFF36598E.toInt())
@@ -209,6 +273,111 @@ class MainActivity : Activity() {
         helpView.text = "開始を押すとAndroidの近くのデバイス向けローカルWi-Fiを作成します。"
         startButton.isEnabled = true
         stopButton.isEnabled = false
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        return try {
+            val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(),
+                packageName
+            ) == AppOpsManager.MODE_ALLOWED
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    private fun refreshPermissionStatus() {
+        if (!::permissionView.isInitialized) return
+        val nearby = if (hasRequiredPermission()) "許可済み" else "未許可"
+        val usage = if (hasUsageAccess()) "許可済み" else "未許可"
+        val isOwner = try {
+            val policy = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            policy.isDeviceOwnerApp(packageName)
+        } catch (_: RuntimeException) {
+            false
+        }
+        val ownerText = if (isOwner) "Device Owner有効" else "通常アプリ（Device Ownerではありません）"
+        permissionView.text = "Android API：" + Build.VERSION.SDK_INT +
+            "\\n付近のデバイス：" + nearby +
+            "\\n使用状況アクセス：" + usage +
+            "\\n端末管理権限：" + ownerText +
+            "\\nroot：このアプリはrootを要求・使用しません"
+    }
+
+    private fun openUsageAccessSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(this, "使用状況アクセス設定を開けませんでした。設定アプリから許可してください。", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun loadDeviceWifiUsage() {
+        if (usageQueryInProgress) return
+        if (!hasUsageAccess()) {
+            usageView.text = "使用状況アクセスが未許可です。上の設定ボタンから許可してください。"
+            return
+        }
+        usageQueryInProgress = true
+        usageView.text = "今日の端末Wi-Fi統計を取得しています..."
+        Thread {
+            var stats: NetworkStats? = null
+            try {
+                val manager = getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
+                val endTime = System.currentTimeMillis()
+                val startCalendar = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                stats = manager.querySummaryForDevice(
+                    ConnectivityManager.TYPE_WIFI,
+                    null,
+                    startCalendar.timeInMillis,
+                    endTime
+                )
+                var rxBytes = 0L
+                var txBytes = 0L
+                val bucket = NetworkStats.Bucket()
+                while (stats.hasNextBucket()) {
+                    if (!stats.getNextBucket(bucket)) break
+                    rxBytes = Math.addExact(rxBytes, bucket.rxBytes)
+                    txBytes = Math.addExact(txBytes, bucket.txBytes)
+                }
+                stats.close()
+                stats = null
+                mainHandler.post {
+                    usageQueryInProgress = false
+                    usageView.text = "本日（端末全体）\\n受信：" + formatBytes(rxBytes) +
+                        "\\n送信：" + formatBytes(txBytes) +
+                        "\\n合計：" + formatBytes(Math.addExact(rxBytes, txBytes))
+                }
+            } catch (error: SecurityException) {
+                stats?.close()
+                mainHandler.post {
+                    usageQueryInProgress = false
+                    usageView.text = "統計へのアクセスが拒否されました。使用状況アクセスを確認してください。"
+                }
+            } catch (error: Exception) {
+                stats?.close()
+                mainHandler.post {
+                    usageQueryInProgress = false
+                    usageView.text = "通信統計を取得できませんでした：" + error.javaClass.simpleName
+                }
+            }
+        }.start()
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        val value = bytes.coerceAtLeast(0L)
+        return when {
+            value < 1_000L -> value.toString() + " B"
+            value < 1_000_000L -> String.format(java.util.Locale.US, "%.1f KB", value / 1_000.0)
+            else -> String.format(java.util.Locale.US, "%.2f MB", value / 1_000_000.0)
+        }
     }
 
     private fun hasRequiredPermission(): Boolean {
