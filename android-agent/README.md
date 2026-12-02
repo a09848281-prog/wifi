@@ -2,7 +2,7 @@
 
 Target test device: **Samsung Galaxy A22 5G / Android 13**.
 
-## v0.2.2 included in this repository
+## v0.2.3 included in this repository
 
 - Kotlin Android app project under `android-agent/`.
 - Runtime permission request for Android 13 Nearby Wi-Fi Devices.
@@ -14,6 +14,7 @@ Target test device: **Samsung Galaxy A22 5G / Android 13**.
 - Permission diagnostics for Nearby Wi-Fi Devices, Usage Access, and Device Owner state.
 - Optional Usage Access settings shortcut and today's device-wide Wi-Fi byte summary.
 - Bounded IPv4 discovery on the Wi-Fi network to which the phone is currently connected (ICMP reachability only; no port scanning).
+- Saved per-device traffic quota target in local app preferences (configuration only; does not block other clients).
 - Saved per-device quota value in app preferences (policy configuration only; not active enforcement).
 
 ## Important Android platform limits

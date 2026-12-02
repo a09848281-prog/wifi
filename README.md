@@ -12,6 +12,8 @@ Windows / Android から管理する、許可済みネットワーク向けの W
 - DNS / TLS / TCP / UDP の通信メタデータ解析画面案（デモ表示）
 - ブラウザー内への設定・デモ履歴保存
 - Android Kotlinアプリによるローカル専用APの開始・停止、SSID / パスフレーズ表示
+- Android 13の使用状況アクセス診断・端末全体Wi-Fi統計表示、限定LAN探索
+- Android側で通信量上限ポリシー値をローカル保存（実遮断は未対応）
 - Android 13のNEARBY_WIFI_DEVICES実行時権限処理
 - Androidの通信量計算ユニットテストとAPKビルドワークフロー
 - 端末単位の通信量ポリシー計算

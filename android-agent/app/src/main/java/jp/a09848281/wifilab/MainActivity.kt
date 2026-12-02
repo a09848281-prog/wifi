@@ -47,6 +47,9 @@ class MainActivity : Activity() {
     private lateinit var usageView: TextView
     private lateinit var scanStatusView: TextView
     private lateinit var scanResultsView: TextView
+    private lateinit var quotaView: TextView
+    private lateinit var quotaInput: android.widget.EditText
+    private val preferences by lazy { getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE) }
     private var usageQueryInProgress = false
     private var scanInProgress = false
     private var scanExecutor: ExecutorService? = null
@@ -195,12 +198,29 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(16))
             setBackgroundColor(0xFFFFFFFF.toInt())
         }
-        quotaCard.addView(label("通信量ポリシー（計算機能）"))
-        quotaCard.addView(TextView(this).apply {
-            text = "初期上限：1 MB / 端末（1,000,000 bytes）\n受信量 + 送信量で判定します。\nこのAndroidのLocalOnlyHotspotはインターネット共有を行わず、接続端末ごとのWAN通信遮断も提供しません。"
+        quotaCard.addView(label("通信量ポリシー（設定値の保存）"))
+        quotaView = TextView(this).apply {
             textSize = 12f
-            setTextColor(0xFF68778A.toInt())
+            setTextColor(0xFF182230.toInt())
             setPadding(0, dp(8), 0, dp(8))
+        }
+        quotaCard.addView(quotaView, matchWrap())
+        quotaInput = android.widget.EditText(this).apply {
+            hint = "1台あたりの上限 MB（例：1）"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setSingleLine(true)
+        }
+        quotaCard.addView(quotaInput, matchWrap())
+        quotaCard.addView(Button(this).apply {
+            text = "通信量上限を保存"
+            setOnClickListener { saveQuotaLimit() }
+        }, matchWrap())
+        quotaCard.addView(TextView(this).apply {
+            text = "受信 + 送信の合計で判定するための設定値です。現状のLocalOnlyHotspot APIは接続端末ごとのカウンターや遮断機能を提供しないため、この値は保存のみで実際の通信制限は行いません。"
+            textSize = 11f
+            setTextColor(0xFF8A98A9.toInt())
+            setPadding(0, dp(8), 0, 0)
         }, matchWrap())
         root.addView(quotaCard, matchWidthWrap().apply { bottomMargin = dp(16) })
 
@@ -308,6 +328,8 @@ class MainActivity : Activity() {
         ssidView.text = "—"
         passwordView.text = "—"
         helpView.text = "開始を押すとAndroidの近くのデバイス向けローカルWi-Fiを作成します。"
+        quotaInput.setText(preferences.getString(KEY_QUOTA_MB, "1") ?: "1")
+        refreshQuotaLabel()
         startButton.isEnabled = true
         stopButton.isEnabled = false
     }
@@ -497,6 +519,36 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun saveQuotaLimit() {
+        val megabytes = quotaInput.text.toString().trim().toDoubleOrNull()
+        if (megabytes == null) {
+            Toast.makeText(this, "MBの数値を入力してください。", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val bytes = QuotaPolicy.megabytesToBytes(megabytes)
+            val stored = String.format(java.util.Locale.US, "%.3f", megabytes)
+            preferences.edit().putString(KEY_QUOTA_MB, stored).apply()
+            refreshQuotaLabel()
+            Toast.makeText(this, "上限 " + formatBytes(bytes) + " を保存しました（実遮断は未対応）。", Toast.LENGTH_LONG).show()
+        } catch (error: IllegalArgumentException) {
+            Toast.makeText(this, error.message ?: "上限値を確認してください。", Toast.LENGTH_SHORT).show()
+        } catch (_: ArithmeticException) {
+            Toast.makeText(this, "上限値が大きすぎます。", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun refreshQuotaLabel() {
+        if (!::quotaView.isInitialized) return
+        val megabytes = preferences.getString(KEY_QUOTA_MB, "1")?.toDoubleOrNull() ?: 1.0
+        val bytes = try {
+            QuotaPolicy.megabytesToBytes(megabytes)
+        } catch (_: IllegalArgumentException) {
+            QuotaPolicy.BYTES_PER_MB
+        }
+        quotaView.text = "設定上限：" + megabytes + " MB（" + formatBytes(bytes) + "）\n状態：ローカル保存済み／別端末への強制適用なし"
+    }
+
     private fun hasRequiredPermission(): Boolean {
         val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.NEARBY_WIFI_DEVICES
@@ -632,5 +684,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_WIFI_PERMISSION = 1001
+        private const val PREFERENCES_NAME = "wifi_lab_preferences"
+        private const val KEY_QUOTA_MB = "per_device_quota_mb"
     }
 }
