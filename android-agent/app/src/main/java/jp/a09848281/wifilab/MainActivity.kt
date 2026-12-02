@@ -149,10 +149,10 @@ class MainActivity : Activity() {
         results.text = try {
             val array = JSONArray(raw)
             buildString {
-                append("🌳 ネットワークツリー（ゲートウェイ起点の整理表示）\\n")
+                append("🌳 ネットワークツリー（ゲートウェイ起点の整理表示）\n")
                 val gateway = if (array.length() > 0) array.getJSONObject(0).optString("gateway", "不明") else "不明"
-                append("📡 ルーター / Gateway: ").append(gateway).append("\\n")
-                append("└── 検出端末 ").append(array.length()).append(" 台\\n")
+                append("📡 ルーター / Gateway: ").append(gateway).append("\n")
+                append("└── 検出端末 ").append(array.length()).append(" 台\n")
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
                     append(if (i == array.length() - 1) "    └── " else "    ├── ")
@@ -165,9 +165,9 @@ class MainActivity : Activity() {
                         append("  ports:")
                         for (p in 0 until ports.length()) append(" ").append(ports.optInt(p))
                     }
-                    append("\\n")
+                    append("\n")
                 }
-                append("\\n名称・MACは取得できた場合のみ表示。ツリーは論理的な整理表示で、物理配線を示しません。")
+                append("\n名称・MACは取得できた場合のみ表示。ツリーは論理的な整理表示で、物理配線を示しません。")
             }
         } catch (_: Exception) { "保存済みデータを読み取れませんでした。" }
     }
