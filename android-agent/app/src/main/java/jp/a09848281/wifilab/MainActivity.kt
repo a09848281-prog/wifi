@@ -111,7 +111,7 @@ class MainActivity : Activity() {
         snmpCommunity = EditText(this).apply {
             hint = "既に設定済みの読み取りコミュニティのみ入力"
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             filters = arrayOf(android.text.InputFilter.LengthFilter(64))
         }
