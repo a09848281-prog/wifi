@@ -1,159 +1,120 @@
-# WiFi Scanner v1.5 — 100項目コードチェック
+# WiFi Scanner v2.0 — 100項目コードレビュー
 
-チェック方法: 10カテゴリ×10項目。ソース・設定ファイルを読み合わせた静的レビューです。**100回のビルド実行や100回の実機起動を意味しません。** CIが成功した場合はその実行結果を別途記録し、実機試験は未検証として管理します。
+この文書はコードと設定のチェックリストです。100回の独立したビルドや実機試験を行ったという意味ではありません。PASSは静的コード上またはUnit Testでの確認、LIMITEDはOS依存、NOT VERIFIEDは実機未確認です。
 
-## プロジェクト・ビルド設定
+## A. アドレス・範囲制御（1–15）
+1. IPv4 byte length validation — PASS
+2. CIDR lower bound /24 — PASS
+3. CIDR upper bound /30 — PASS
+4. Network address exclusion — PASS
+5. Broadcast exclusion — PASS
+6. Local address exclusion — PASS
+7. Private IPv4 only — PASS
+8. Host enumeration cap 254 — PASS
+9. Subnet membership mask — Unit Test
+10. IPv6 address display — PASS
+11. IPv6 full subnet discovery omitted — by design
+12. Gateway null fallback — PASS
+13. DNS null fallback — PASS
+14. Wi-Fi transport check — PASS
+15. No user-supplied arbitrary subnet input — PASS
 
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 1 | namespaceとapplicationIdの一致 | 確認済み（コード確認） |
-| 2 | versionNameが1.5 | 確認済み（コード確認） |
-| 3 | versionCodeが15 | 確認済み（コード確認） |
-| 4 | minSdkが26 | 確認済み（コード確認） |
-| 5 | compileSdkが35 | 確認済み（コード確認） |
-| 6 | targetSdkが33 | 確認済み（コード確認） |
-| 7 | Java sourceCompatibilityが17 | 確認済み（コード確認） |
-| 8 | Kotlin jvmTargetが17 | 確認済み（コード確認） |
-| 9 | AGP 8.7.3とGradle 8.9の組合せ | 確認済み（コード確認） |
-| 10 | 不要なInstrumentation Runner依存がない | 確認済み（コード確認） |
+## B. Worker / Service（16–30）
+16. Fixed thread pool — PASS
+17. Worker cancellation flag — PASS
+18. Thread interruption — PASS
+19. Round timeout — PASS
+20. TCP timeout — PASS
+21. Latch completion accounting — PASS
+22. shutdownNow — PASS
+23. awaitTermination bound — PASS
+24. Partial result persistence — PASS
+25. Stop action — PASS
+26. Duplicate start prevention — PASS
+27. Worker identity guarded finalization — PASS
+28. startId-aware stop — PASS
+29. Active network binding — PASS
+30. Network change during deep scan — DEVICE TEST REQUIRED
 
-## Manifest・権限
+## C. Discovery protocols（31–50）
+31. NSD type list is bounded — PASS
+32. NSD callbacks tolerate resolve errors — PASS
+33. NSD listeners stopped — PASS
+34. mDNS duplicate service suppression — PASS
+35. mDNS callback result merge synchronized — PASS
+36. SSDP requests are read-only M-SEARCH — PASS
+37. SSDP target list bounded — PASS
+38. SSDP response private subnet check — PASS
+39. UPnP LOCATION numeric IPv4 only — PASS
+40. UPnP subnet membership check — PASS
+41. UPnP redirects disabled — PASS
+42. UPnP XML response size cap — PASS
+43. UPnP XML known-tag allowlist — PASS
+44. HTTP/SSH/etc banner ports allowlist — PASS
+45. Banner length cap — PASS
+46. Banner request timeout — PASS
+47. NetBIOS name packet bounds check — PASS
+48. NetBIOS UDP timeout — PASS
+49. SNMP GET only — PASS
+50. SNMP credential not persisted — PASS
 
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 11 | Wi-Fi機能のuses-feature宣言 | 確認済み（コード確認） |
-| 12 | ACCESS_NETWORK_STATE宣言 | 確認済み（コード確認） |
-| 13 | INTERNET宣言 | 確認済み（コード確認） |
-| 14 | FOREGROUND_SERVICE宣言 | 確認済み（コード確認） |
-| 15 | POST_NOTIFICATIONS宣言 | 確認済み（コード確認） |
-| 16 | CHANGE_WIFI_STATE宣言 | 確認済み（コード確認） |
-| 17 | MainActivity exported=true | 確認済み（コード確認） |
-| 18 | ScanService exported=false | 確認済み（コード確認） |
-| 19 | Foreground Service typeが宣言済み | 確認済み（コード確認） |
-| 20 | allowBackup=false | 確認済み（コード確認） |
+## D. Identification / data model（51–65）
+51. IEEE MA-L CSV source fixed to HTTPS — PASS
+52. OUI DB max download size — PASS
+53. OUI CSV quote parsing — PASS
+54. Registry assignment validation — PASS
+55. OUI DB cached offline — PASS
+56. MAC not uploaded to lookup server — PASS
+57. Longest prefix first — PASS
+58. Private MAC may be unknown — documented
+59. Vendor not equated with model — PASS
+60. Port number not equated with OS — PASS
+61. OS inference evidence — PASS
+62. Confidence label — PASS
+63. Exact model omitted if not returned — PASS
+64. SNMP sysDescr limited length — PASS
+65. UPnP fields limited length — PASS
 
-## 画面・Activity
+## E. Online state / history / UI（66–80）
+66. Current results sorted — PASS
+67. 512 saved-device limit — PASS
+68. Gateway-scoped history — PASS
+69. History limit 10 — PASS
+70. Current/previous compare — PASS
+71. New device candidate compare — PASS
+72. Missing device compare — PASS
+73. Online transition compare — PASS
+74. Offline transition compare — PASS
+75. Partial sweep yields unconfirmed status — PASS
+76. Complete sweep yields offline candidate only — PASS
+77. Expandable online/offline groups — PASS
+78. Empty state display — PASS
+79. JSON share — PASS
+80. CSV formula injection guard — PASS
 
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 21 | Activityの初期化順序 | 確認済み（コード確認） |
-| 22 | UI生成前のView参照がない | 確認済み（コード確認） |
-| 23 | ScrollViewに子Viewを一つだけ設定 | 確認済み（コード確認） |
-| 24 | 結果カードをScrollView追加前に構築 | 確認済み（コード確認） |
-| 25 | onResumeでネットワーク情報更新 | 確認済み（コード確認） |
-| 26 | Wi-Fi未接続時の案内 | 確認済み（コード確認） |
-| 27 | 許可確認チェックが必須 | 確認済み（コード確認） |
-| 28 | 高速/詳細/超じっくりの分岐 | 確認済み（コード確認） |
-| 29 | 開始失敗時の例外表示 | 確認済み（コード確認） |
-| 30 | 停止操作の例外処理 | 確認済み（コード確認） |
+## F. Wi-Fi AP scan and permissions（81–90）
+81. ACCESS_WIFI_STATE declaration — PASS
+82. ACCESS_FINE_LOCATION declaration — PASS
+83. CHANGE_WIFI_STATE declaration — PASS
+84. CHANGE_WIFI_MULTICAST_STATE declaration — PASS
+85. Runtime location permission request — PASS
+86. Location services enabled check — PASS
+87. Scan result receiver — PASS
+88. Frequency-to-channel mapping — Unit Test
+89. Android scan throttling handling — LIMITED
+90. Actual AP list on Galaxy A22 — DEVICE TEST REQUIRED
 
-## Broadcast・通知
+## G. Build and operational validation（91–100）
+91. Java 17 toolchain — CI
+92. Gradle 8.9 CI — CI
+93. Gradle task validation — CI
+94. Kotlin unit test task — CI
+95. Debug APK assembly — CI
+96. Artifact upload — CI
+97. Android 13 permission flow — DEVICE TEST REQUIRED
+98. Screen-off 10-minute operation — DEVICE TEST REQUIRED
+99. User stop / interruption data retention — DEVICE TEST REQUIRED
+100. Real LAN discovery accuracy — DEVICE TEST REQUIRED
 
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 31 | 進捗Intent actionの照合 | 確認済み（コード確認） |
-| 32 | null Intentの処理 | 確認済み（コード確認） |
-| 33 | Android 13 receiver flag指定 | 確認済み（コード確認） |
-| 34 | 旧API向けreceiver登録分岐 | 確認済み（コード確認） |
-| 35 | onDestroyでreceiver解除 | 確認済み（コード確認） |
-| 36 | 通知権限要求 | 確認済み（コード確認） |
-| 37 | 通知権限拒否時の説明 | 確認済み（コード確認） |
-| 38 | 通知チャネル作成 | 確認済み（コード確認） |
-| 39 | PendingIntent immutable flag | 確認済み（コード確認） |
-| 40 | 通知に停止Actionを付与 | 確認済み（コード確認） |
-
-## ネットワーク情報
-
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 41 | activeNetwork null処理 | 確認済み（コード確認） |
-| 42 | Wi-Fi transport確認 | 確認済み（コード確認） |
-| 43 | LinkProperties null処理 | 確認済み（コード確認） |
-| 44 | IPv4アドレスの存在確認 | 確認済み（コード確認） |
-| 45 | site-local IPv4の確認 | 確認済み（コード確認） |
-| 46 | IPv6-only時の非対応案内 | 確認済み（コード確認） |
-| 47 | default routeからGateway抽出 | 確認済み（コード確認） |
-| 48 | Gateway IPv4型確認 | 確認済み（コード確認） |
-| 49 | prefix長の範囲検証 | 確認済み（コード確認） |
-| 50 | /24より広い探索の拒否 | 確認済み（コード確認） |
-
-## 探索範囲・並列処理
-
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 51 | IPv4 byte長の検証 | 確認済み（コード確認） |
-| 52 | network address除外 | 確認済み（コード確認） |
-| 53 | broadcast address除外 | 確認済み（コード確認） |
-| 54 | 自端末IPの除外 | 確認済み（コード確認） |
-| 55 | 最大254ホストの制限 | 確認済み（コード確認） |
-| 56 | 固定スレッド数16 | 確認済み（コード確認） |
-| 57 | CountDownLatchで進捗同期 | 確認済み（コード確認） |
-| 58 | ラウンド全体18秒上限 | 確認済み（コード確認） |
-| 59 | Executor shutdownNow | 確認済み（コード確認） |
-| 60 | Executor終了待機 | 確認済み（コード確認） |
-
-## TCP・ホスト情報
-
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 61 | 高速ポート一覧を固定 | 確認済み（コード確認） |
-| 62 | 詳細ポート一覧を固定 | 確認済み（コード確認） |
-| 63 | Socketをuseで閉じる | 確認済み（コード確認） |
-| 64 | TCP接続タイムアウト250ms | 確認済み（コード確認） |
-| 65 | Network.socketFactoryを利用 | 確認済み（コード確認） |
-| 66 | キャンセル中のポート走査停止 | 確認済み（コード確認） |
-| 67 | 例外で全体スキャンを停止しない | 確認済み（コード確認） |
-| 68 | 逆引きDNS例外処理 | 確認済み（コード確認） |
-| 69 | ホスト名128文字制限 | 確認済み（コード確認） |
-| 70 | MAC形式検証 | 確認済み（コード確認） |
-
-## キャンセル・保存
-
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 71 | 停止要求でcancelledを設定 | 確認済み（コード確認） |
-| 72 | Worker interruptを発行 | 確認済み（コード確認） |
-| 73 | 割り込み時に部分結果保存 | 確認済み（コード確認） |
-| 74 | スキャン結果をソートして保存 | 確認済み（コード確認） |
-| 75 | Gateway別履歴キー | 確認済み（コード確認） |
-| 76 | 履歴上限10件 | 確認済み（コード確認） |
-| 77 | 保存値のJSON化 | 確認済み（コード確認） |
-| 78 | 空の検出結果も保存可能 | 確認済み（コード確認） |
-| 79 | 停止後の通知解除 | 確認済み（コード確認） |
-| 80 | Service破棄時にWorkerへ割り込み | 確認済み（コード確認） |
-
-## 出力・データ
-
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 81 | JSON共有データにversionを含む | 確認済み（コード確認） |
-| 82 | CSVヘッダーの列順 | 確認済み（コード確認） |
-| 83 | CSV値を引用符で囲む | 確認済み（コード確認） |
-| 84 | CSV内部引用符を二重化 | 確認済み（コード確認） |
-| 85 | CSV改行を除去 | 確認済み（コード確認） |
-| 86 | CSV数式先頭文字の無害化 | 確認済み（コード確認） |
-| 87 | 共有結果なしの案内 | 確認済み（コード確認） |
-| 88 | 不正JSON時の例外処理 | 確認済み（コード確認） |
-| 89 | 端末名の取得失敗を空値扱い | 確認済み（コード確認） |
-| 90 | MAC未取得を空値扱い | 確認済み（コード確認） |
-
-## CI・品質ゲート
-
-| # | チェック項目 | 静的判定 |
-|---:|---|---|
-| 91 | Actions push triggerに再構築ブランチ | CI実行待ち |
-| 92 | PR triggerがmain向け | CI実行待ち |
-| 93 | workflow_dispatch設定 | CI実行待ち |
-| 94 | Java 17 setup | CI実行待ち |
-| 95 | Gradle 8.9 setup | CI実行待ち |
-| 96 | Gradle tasks検証 | CI実行待ち |
-| 97 | testDebugUnitTest実行 | CI実行待ち |
-| 98 | assembleDebug実行 | CI実行待ち |
-| 99 | APK artifact upload | CI実行待ち |
-| 100 | artifact missingをエラー扱い | CI実行待ち |
-
-## 100項目の集計
-
-- 1〜90: コード・設定ファイル上の静的確認を実施。
-- 91〜100: CIで実行する品質ゲート。GitHub Actionsの結果が返るまで成功扱いにしない。
-- Android実機・Galaxy A22 5G試験はこの100項目とは別枠。OSによるバックグラウンド制限を含め、実機確認が必要。
+## Verification rule
+CI success does not equal real-device success. Any item marked DEVICE TEST REQUIRED remains open until physically tested on the Galaxy A22 5G / Android 13.

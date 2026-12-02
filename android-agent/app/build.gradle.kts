@@ -9,8 +9,8 @@ android {
         applicationId = "jp.a09848281.wifilab"
         minSdk = 26
         targetSdk = 33
-        versionCode = 15
-        versionName = "1.5"
+        versionCode = 20
+        versionName = "2.0.0"
     }
     buildTypes {
         debug {
@@ -26,4 +26,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
-dependencies { testImplementation("junit:junit:4.13.2") }
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}
