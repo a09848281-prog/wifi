@@ -13,6 +13,7 @@ import android.os.IBinder
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.Socket
+import java.io.File
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -97,6 +98,7 @@ class ScanService : Service() {
                                 val item = JSONObject()
                                     .put("ip", address.hostAddress ?: "")
                                     .put("hostname", hostname)
+                                    .put("mac", lookupArpMac(address.hostAddress ?: ""))
                                     .put("ports", JSONArray(ports))
                                     .put("gateway", gateway)
                                     .put("lastSeen", System.currentTimeMillis())
@@ -129,6 +131,19 @@ class ScanService : Service() {
             stopForegroundCompat()
             stopSelf()
         }
+    }
+
+    private fun lookupArpMac(ip: String): String {
+        return try {
+            File("/proc/net/arp").useLines { lines ->
+                lines.drop(1).firstOrNull { line ->
+                    val columns = line.trim().split(Regex("\\s+"))
+                    columns.size >= 4 && columns[0] == ip && columns[2] != "0x0"
+                }?.trim()?.split(Regex("\\s+"))?.getOrNull(3)
+                    ?.takeIf { it.matches(Regex("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}")) && it != "00:00:00:00:00:00" }
+                    .orEmpty()
+            }
+        } catch (_: Exception) { "" }
     }
 
     private fun checkPorts(host: InetAddress, ports: List<Int>): List<Int> {
