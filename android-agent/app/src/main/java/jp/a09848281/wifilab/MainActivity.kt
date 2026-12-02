@@ -135,7 +135,8 @@ class MainActivity : Activity() {
 
     private fun refreshNetworkInfo() { networkInfo.text = currentNetworkSummary() }
 
-    private fun currentNetworkSummary(): String = try {
+    private fun currentNetworkSummary(): String {
+        return try {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = cm.activeNetwork ?: return "Wi-Fi未接続"
         val caps = cm.getNetworkCapabilities(network)
@@ -149,6 +150,7 @@ class MainActivity : Activity() {
         "ネットワーク情報へのアクセスが許可されていません"
     } catch (_: Exception) {
         "ネットワーク情報を取得できません"
+        }
     }
 
     private fun startScan() {
@@ -261,8 +263,12 @@ class MainActivity : Activity() {
         catch (_: Exception) { status.text = "共有アプリを開けませんでした" }
     }
 
-    private fun csvCell(value: String): String =
-        "\"" + value.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ") + "\""
+    private fun csvCell(value: String): String {
+        val trimmed = value.trimStart()
+        val safe = if (trimmed.startsWith("=") || trimmed.startsWith("+") ||
+            trimmed.startsWith("-") || trimmed.startsWith("@")) "'$value" else value
+        return "\"" + safe.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ") + "\""
+    }
 
     private fun registerScanReceiver() {
         val filter = IntentFilter(ScanService.ACTION_PROGRESS)
