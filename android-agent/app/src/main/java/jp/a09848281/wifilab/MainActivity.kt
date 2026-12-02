@@ -149,13 +149,25 @@ class MainActivity : Activity() {
         results.text = try {
             val array = JSONArray(raw)
             buildString {
-                append("保存済み: ").append(array.length()).append(" 台\n")
+                append("🌳 ネットワークツリー（ゲートウェイ起点の整理表示）\\n")
+                val gateway = if (array.length() > 0) array.getJSONObject(0).optString("gateway", "不明") else "不明"
+                append("📡 ルーター / Gateway: ").append(gateway).append("\\n")
+                append("└── 検出端末 ").append(array.length()).append(" 台\\n")
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
-                    append("• ").append(item.optString("ip"))
-                    append("  ").append(item.optString("hostname", ""))
-                    append("\n")
+                    append(if (i == array.length() - 1) "    └── " else "    ├── ")
+                    append(item.optString("hostname").ifBlank { "名称不明" })
+                    append("  [").append(item.optString("ip")).append("]")
+                    val mac = item.optString("mac", "")
+                    if (mac.isNotBlank()) append("  MAC: ").append(mac)
+                    val ports = item.optJSONArray("ports")
+                    if (ports != null && ports.length() > 0) {
+                        append("  ports:")
+                        for (p in 0 until ports.length()) append(" ").append(ports.optInt(p))
+                    }
+                    append("\\n")
                 }
+                append("\\n名称・MACは取得できた場合のみ表示。ツリーは論理的な整理表示で、物理配線を示しません。")
             }
         } catch (_: Exception) { "保存済みデータを読み取れませんでした。" }
     }
@@ -163,7 +175,7 @@ class MainActivity : Activity() {
     private fun registerScanReceiver() {
         val filter = IntentFilter(ScanService.ACTION_PROGRESS)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(receiver, filter)
+        else registerReceiver(receiver, filter)
     }
 
     private fun requestNotificationPermissionIfNeeded() {
