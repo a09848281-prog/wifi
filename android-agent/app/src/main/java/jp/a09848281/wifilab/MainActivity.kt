@@ -16,7 +16,6 @@ import android.provider.Settings
 import android.net.ConnectivityManager
 import android.content.Intent
 import android.app.usage.NetworkStatsManager
-import android.app.usage.NetworkStats
 import android.app.admin.DevicePolicyManager
 import android.app.AppOpsManager
 import android.content.ClipData
@@ -361,7 +360,6 @@ class MainActivity : Activity() {
         usageQueryInProgress = true
         usageView.text = "今日の端末Wi-Fi統計を取得しています..."
         Thread {
-            var stats: NetworkStats? = null
             try {
                 val manager = getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
                 val endTime = System.currentTimeMillis()
@@ -371,36 +369,26 @@ class MainActivity : Activity() {
                     set(Calendar.SECOND, 0)
                     set(Calendar.MILLISECOND, 0)
                 }
-                stats = manager.querySummaryForDevice(
+                val summary = manager.querySummaryForDevice(
                     ConnectivityManager.TYPE_WIFI,
                     null,
                     startCalendar.timeInMillis,
                     endTime
                 )
-                var rxBytes = 0L
-                var txBytes = 0L
-                val bucket = NetworkStats.Bucket()
-                while (stats.hasNextBucket()) {
-                    if (!stats.getNextBucket(bucket)) break
-                    rxBytes = Math.addExact(rxBytes, bucket.rxBytes)
-                    txBytes = Math.addExact(txBytes, bucket.txBytes)
-                }
-                stats.close()
-                stats = null
+                val rxBytes = summary.rxBytes
+                val txBytes = summary.txBytes
                 mainHandler.post {
                     usageQueryInProgress = false
                     usageView.text = "本日（端末全体）\n受信：" + formatBytes(rxBytes) +
                         "\n送信：" + formatBytes(txBytes) +
                         "\n合計：" + formatBytes(Math.addExact(rxBytes, txBytes))
                 }
-            } catch (error: SecurityException) {
-                stats?.close()
+            } catch (_: SecurityException) {
                 mainHandler.post {
                     usageQueryInProgress = false
                     usageView.text = "統計へのアクセスが拒否されました。使用状況アクセスを確認してください。"
                 }
             } catch (error: Exception) {
-                stats?.close()
                 mainHandler.post {
                     usageQueryInProgress = false
                     usageView.text = "通信統計を取得できませんでした：" + error.javaClass.simpleName
