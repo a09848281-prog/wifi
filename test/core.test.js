@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BYTES_PER_MB, megabytesToBytes, calculateQuotaUsage, normalizeDomain, createDomainEvent, evaluateDevicePolicy } from "../src/core.js";
+import { sanitizeState } from "../src/store.js";
 
 test("1 MB is represented as 1,000,000 bytes", () => {
   assert.equal(BYTES_PER_MB, 1_000_000);
@@ -53,4 +54,28 @@ test("ban and quota policies only produce explicit decisions", () => {
   assert.equal(evaluateDevicePolicy({ device, quota }).decision, "block-internet");
   assert.equal(evaluateDevicePolicy({ device: { rxBytes: 0, txBytes: 0 }, quota, banned: true, banMode: "deny-wifi" }).decision, "deny-wifi");
   assert.equal(evaluateDevicePolicy({ device: { rxBytes: 0, txBytes: 0 }, quota }).decision, "allow");
+});
+
+test("stored browser state is sanitized before rendering", () => {
+  const safe = sanitizeState({
+    version: 1,
+    devices: [
+      { id: "device-1", name: "<script>bad</script>", rxBytes: -99, txBytes: 5, status: "online" },
+      { id: "bad id", rxBytes: 100, txBytes: 100 }
+    ],
+    siteEvents: [
+      { id: "site-1", deviceId: "device-1", domain: "https://example.com/private/path?token=abc", method: "DNS" },
+      { id: "site-2", domain: "javascript:alert(1)" }
+    ],
+    policy: { limitBytes: -1, quotaEnabled: true, banMode: "unsafe-value" },
+    bans: { "device-1": { mode: "unsafe-value" } },
+    events: []
+  });
+  assert.equal(safe.devices.length, 1);
+  assert.equal(safe.devices[0].rxBytes, 0);
+  assert.equal(safe.siteEvents.length, 1);
+  assert.equal(safe.siteEvents[0].domain, "example.com");
+  assert.equal(safe.policy.limitBytes, BYTES_PER_MB);
+  assert.equal(safe.policy.banMode, "block-internet");
+  assert.equal(safe.bans["device-1"].mode, "block-internet");
 });
