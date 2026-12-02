@@ -1,6 +1,25 @@
-import { BYTES_PER_MB } from "./core.js";
+import { BYTES_PER_MB, normalizeDomain } from "./core.js";
 
 const STORAGE_KEY = "wifi-lab-console-state-v1";
+const MAX_DEVICES = 500;
+const MAX_SITE_EVENTS = 5000;
+const MAX_EVENTS = 1000;
+
+function safeText(value, fallback, maxLength = 120) {
+  return typeof value === "string" && value.trim()
+    ? value.trim().slice(0, maxLength)
+    : fallback;
+}
+
+function safeCounter(value) {
+  const number = Number(value ?? 0);
+  return Number.isSafeInteger(number) && number >= 0 ? number : 0;
+}
+
+function safeIsoDate(value, fallback) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? fallback : date.toISOString();
+}
 
 export function createInitialState() {
   const now = Date.now();
@@ -33,15 +52,83 @@ export function createInitialState() {
   };
 }
 
+export function sanitizeState(value) {
+  const defaults = createInitialState();
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) {
+    return defaults;
+  }
+
+  const devices = Array.isArray(value.devices) ? value.devices.slice(0, MAX_DEVICES).flatMap((device) => {
+    if (!device || typeof device !== "object") return [];
+    const id = safeText(device.id, "", 100);
+    if (!/^[a-zA-Z0-9._-]+$/.test(id)) return [];
+    return [{
+      id,
+      name: safeText(device.name, "Unknown device", 80),
+      type: safeText(device.type, "Unknown", 40),
+      ip: safeText(device.ip, "不明", 64),
+      mac: safeText(device.mac, "不明", 32),
+      status: device.status === "online" ? "online" : "offline",
+      rxBytes: safeCounter(device.rxBytes),
+      txBytes: safeCounter(device.txBytes),
+      lastSeen: safeIsoDate(device.lastSeen, new Date(0).toISOString())
+    }];
+  }) : defaults.devices;
+
+  const allowedMethods = new Set(["DNS", "TLS-METADATA", "AGENT-METADATA", "DEMO"]);
+  const siteEvents = Array.isArray(value.siteEvents) ? value.siteEvents.slice(0, MAX_SITE_EVENTS).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const domain = normalizeDomain(item.domain);
+    if (!domain) return [];
+    return [{
+      id: safeText(item.id, "site-event", 120),
+      deviceId: safeText(item.deviceId, "unknown", 100),
+      deviceName: safeText(item.deviceName, "Unknown device", 80),
+      domain,
+      observedAt: safeIsoDate(item.observedAt, new Date(0).toISOString()),
+      method: allowedMethods.has(item.method) ? item.method : "DEMO"
+    }];
+  }) : defaults.siteEvents;
+
+  const rawPolicy = value.policy && typeof value.policy === "object" ? value.policy : {};
+  const limit = Number(rawPolicy.limitBytes);
+  const policy = {
+    quotaEnabled: typeof rawPolicy.quotaEnabled === "boolean" ? rawPolicy.quotaEnabled : defaults.policy.quotaEnabled,
+    limitBytes: Number.isSafeInteger(limit) && limit > 0 ? limit : defaults.policy.limitBytes,
+    resetMode: ["manual", "daily", "session"].includes(rawPolicy.resetMode) ? rawPolicy.resetMode : "manual",
+    banMode: ["deny-wifi", "block-internet"].includes(rawPolicy.banMode) ? rawPolicy.banMode : defaults.policy.banMode
+  };
+
+  const bans = Object.create(null);
+  if (value.bans && typeof value.bans === "object" && !Array.isArray(value.bans)) {
+    for (const [id, ban] of Object.entries(value.bans).slice(0, MAX_DEVICES)) {
+      if (!/^[a-zA-Z0-9._-]+$/.test(id) || !ban || typeof ban !== "object") continue;
+      bans[id] = {
+        createdAt: safeIsoDate(ban.createdAt, new Date(0).toISOString()),
+        mode: ["deny-wifi", "block-internet"].includes(ban.mode) ? ban.mode : policy.banMode,
+        status: "pending-agent"
+      };
+    }
+  }
+
+  const events = Array.isArray(value.events) ? value.events.slice(0, MAX_EVENTS).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    return [{
+      id: safeText(item.id, "event", 120),
+      title: safeText(item.title, "イベント", 120),
+      detail: safeText(item.detail, "", 240),
+      at: safeIsoDate(item.at, new Date(0).toISOString())
+    }];
+  }) : defaults.events;
+
+  return { version: 1, devices, siteEvents, policy, bans, events };
+}
+
 export function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialState();
-    const value = JSON.parse(raw);
-    if (!value || value.version !== 1 || !Array.isArray(value.devices) || !Array.isArray(value.siteEvents)) {
-      return createInitialState();
-    }
-    return value;
+    return sanitizeState(JSON.parse(raw));
   } catch {
     return createInitialState();
   }
