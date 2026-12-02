@@ -20,6 +20,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var results: TextView
     private lateinit var mode: RadioGroup
+    private lateinit var authorizedCheck: CheckBox
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != ScanService.ACTION_PROGRESS) return
@@ -70,6 +71,11 @@ class MainActivity : Activity() {
         mode.addView(radio("詳細スキャン（ポート・サービス確認）", MODE_DETAIL))
         mode.addView(radio("超じっくりスキャン（最大10分）", MODE_DEEP))
         scanCard.addView(mode, match())
+        authorizedCheck = CheckBox(this).apply {
+            text = "自分が管理する、または調査許可を得たWi-Fiです"
+            textSize = 13f
+        }
+        scanCard.addView(authorizedCheck, match())
         status = TextView(this).apply {
             text = "待機中"
             textSize = 13f
@@ -98,6 +104,16 @@ class MainActivity : Activity() {
             setPadding(0, 10, 0, 10)
         }
         resultCard.addView(results, match())
+        val exportButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        exportButtons.addView(Button(this).apply {
+            text = "JSON共有"
+            setOnClickListener { shareResults(true) }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        exportButtons.addView(Button(this).apply {
+            text = "CSV共有"
+            setOnClickListener { shareResults(false) }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        resultCard.addView(exportButtons, match())
         val scroll = ScrollView(this)
         scroll.addView(root)
         root.addView(resultCard, match())
@@ -118,6 +134,10 @@ class MainActivity : Activity() {
     }
 
     private fun startScan() {
+        if (!authorizedCheck.isChecked) {
+            status.text = "調査対象の管理者から許可を得ていることを確認してください。"
+            return
+        }
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = cm.activeNetwork
         if (network == null || cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) {
@@ -151,7 +171,9 @@ class MainActivity : Activity() {
             buildString {
                 append("🌳 ネットワークツリー（ゲートウェイ起点の整理表示）\n")
                 val gateway = if (array.length() > 0) array.getJSONObject(0).optString("gateway", "不明") else "不明"
-                append("📡 ルーター / Gateway: ").append(gateway).append("\n")
+                val routerName = if (array.length() > 0) array.getJSONObject(0).optString("gatewayName", "") else ""
+                append("📡 ルーター: ").append(routerName.ifBlank { "名称不明" })
+                    .append(" / ").append(gateway).append("\n")
                 append("└── 検出端末 ").append(array.length()).append(" 台\n")
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
@@ -170,6 +192,46 @@ class MainActivity : Activity() {
                 append("\n名称・MACは取得できた場合のみ表示。ツリーは論理的な整理表示で、物理配線を示しません。")
             }
         } catch (_: Exception) { "保存済みデータを読み取れませんでした。" }
+    }
+
+    private fun shareResults(asJson: Boolean) {
+        val raw = getSharedPreferences(ScanService.PREFS, MODE_PRIVATE)
+            .getString(ScanService.KEY_RESULTS, null)
+        if (raw.isNullOrBlank()) {
+            status.text = "共有できるスキャン結果がありません"
+            return
+        }
+        val content = try {
+            val array = JSONArray(raw)
+            if (asJson) {
+                JSONObject().put("createdAt", System.currentTimeMillis())
+                    .put("devices", array).toString(2)
+            } else {
+                buildString {
+                    append("ip,hostname,mac,gateway,ports,last_seen\n")
+                    for (i in 0 until array.length()) {
+                        val item = array.getJSONObject(i)
+                        val columns = listOf(
+                            item.optString("ip"), item.optString("hostname"),
+                            item.optString("mac"), item.optString("gateway"),
+                            item.optJSONArray("ports")?.let { p -> (0 until p.length()).joinToString(";") { p.optInt(it).toString() } } ?: "",
+                            item.optLong("lastSeen").toString()
+                        )
+                        append(columns.joinToString(",") { it.replace(",", " ").replace("\n", " ") })
+                        append('\n')
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            status.text = "結果を変換できませんでした"
+            return
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, if (asJson) "WiFi Scanner JSON" else "WiFi Scanner CSV")
+            putExtra(Intent.EXTRA_TEXT, content)
+        }
+        startActivity(Intent.createChooser(send, "スキャン結果を共有"))
     }
 
     private fun registerScanReceiver() {
