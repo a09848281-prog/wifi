@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-scanner-\${{ github.ref }}
+  group: android-scanner-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   android:
