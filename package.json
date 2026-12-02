@@ -1,0 +1,14 @@
+{
+  "name": "wifi-lab-console",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Consent-based Wi-Fi administration and security education console",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check app.js && node --check src/core.js && node --check src/store.js && node --check sw.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
