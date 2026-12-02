@@ -3,6 +3,7 @@ package jp.a09848281.wifilab
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -172,7 +173,11 @@ class ScanService : Service() {
         val history = JSONArray()
         history.put(JSONObject().put("savedAt", System.currentTimeMillis()).put("devices", array))
         for (i in 0 until minOf(oldHistory.length(), 19)) history.put(oldHistory.getJSONObject(i))
-        prefs.edit().putString(KEY_RESULTS, array.toString()).putString(historyKey, history.toString()).apply()
+        prefs.edit()
+            .putString(KEY_RESULTS, array.toString())
+            .putString(KEY_GATEWAY, gateway)
+            .putString(historyKey, history.toString())
+            .apply()
     }
 
     private fun publish(message: String) {
@@ -188,10 +193,15 @@ class ScanService : Service() {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Wi-Fiスキャン", NotificationManager.IMPORTANCE_LOW))
         }
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
+        val stopIntent = Intent(this, ScanService::class.java).setAction(ACTION_STOP)
+        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        val stopPending = PendingIntent.getService(this, 7002, stopIntent, pendingFlags)
         return builder.setContentTitle("WiFi Scanner")
             .setContentText(text.take(120))
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_pause, "停止", stopPending).build())
             .build()
     }
 
@@ -215,6 +225,7 @@ class ScanService : Service() {
         const val MODE_DEEP = 3
         const val PREFS = "network_scan_history"
         const val KEY_RESULTS = "latest_results"
+        const val KEY_GATEWAY = "latest_gateway"
         private const val CHANNEL_ID = "wifi_scan_channel"
         private const val DEEP_DURATION_MS = 10 * 60 * 1000L
         private const val DEEP_INTERVAL_MS = 20_000L
