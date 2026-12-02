@@ -102,6 +102,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .progress { height: 7px; border-radius: 99px; background: #edf1f6; overflow: hidden; }
 .progress > span { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
 .code-like { border: 1px solid var(--line); border-radius: 9px; background: #f8fafd; padding: 11px; color: #516276; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.topology-map { min-height: 230px; border: 1px dashed #d8e2ee; border-radius: 12px; background: radial-gradient(circle at 50% 0%, #edf4ff, #fbfdff 65%); padding: 20px; display: flex; flex-direction: column; align-items: center; }
+.topology-center { display: grid; gap: 5px; text-align: center; padding: 12px 18px; border: 1px solid #cbdcf8; border-radius: 11px; color: #2858a2; background: white; box-shadow: var(--shadow); font-size: 12px; }
+.topology-center span { font-size: 10px; color: #8292a8; }
+.topology-connector { height: 25px; border-left: 2px solid #c4d5ee; }
+.topology-nodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; width: 100%; }
+.topology-node { display: grid; gap: 5px; text-align: center; padding: 12px 8px; background: white; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.topology-node strong { font-size: 10px; overflow-wrap: anywhere; }
+.topology-node span, .topology-node small { color: #8391a3; font-size: 9px; }
 .empty-state { padding: 28px 14px; text-align: center; color: #8a98a9; font-size: 11px; }
 .toast { position: fixed; bottom: 20px; right: 20px; background: #1e2b3d; color: white; padding: 11px 15px; border-radius: 10px; font-size: 11px; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px); pointer-events: none; transition: .2s ease; z-index: 10; }
 .toast.show { opacity: 1; transform: translateY(0); }
