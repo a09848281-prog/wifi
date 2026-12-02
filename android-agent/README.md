@@ -2,7 +2,7 @@
 
 Target test device: **Samsung Galaxy A22 5G / Android 13**.
 
-## v0.2.0 included in this repository
+## v0.2.1 included in this repository
 
 - Kotlin Android app project under `android-agent/`.
 - Runtime permission request for Android 13 Nearby Wi-Fi Devices.
@@ -11,6 +11,9 @@ Target test device: **Samsung Galaxy A22 5G / Android 13**.
 - Handle `onStarted`, `onStopped`, and `onFailed` callbacks.
 - Do not write Wi-Fi credentials to logs or persistent storage.
 - Unit-tested 1 MB = 1,000,000 byte quota calculation.
+- Permission diagnostics for Nearby Wi-Fi Devices, Usage Access, and Device Owner state.
+- Optional Usage Access settings shortcut and today's device-wide Wi-Fi byte summary.
+- Saved per-device quota value in app preferences (policy configuration only; not active enforcement).
 
 ## Important Android platform limits
 
@@ -18,7 +21,7 @@ The app uses `WifiManager.startLocalOnlyHotspot`. Android documents that this cr
 
 A regular third-party Android app cannot start and control the system's Internet tethering as if it were a privileged Settings application. Client association lists, per-client byte counters, and reliable per-client WAN firewall enforcement are not exposed by the LocalOnlyHotspot public API.
 
-Android `NetworkStatsManager` normally exposes the calling app's statistics. Device-wide or other-app statistics require special access, device-owner, profile-owner, or carrier privileges. It does not provide per-hotspot-client accounting to an ordinary application.
+Android `NetworkStatsManager` device-wide statistics require the special Usage Access app-op. The app now provides a shortcut to Android's Usage Access settings and can display today's total Wi-Fi bytes for the Galaxy itself when the OS allows the query. This is the host phone's aggregate usage, not a per-hotspot-client counter. It does not identify or enforce quotas for each connected client.
 
 This app therefore does not claim to:
 - see every device joined to the hotspot;
