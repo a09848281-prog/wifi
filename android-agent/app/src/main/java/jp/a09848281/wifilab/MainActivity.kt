@@ -170,7 +170,8 @@ class MainActivity : Activity() {
             val array = JSONArray(raw)
             buildString {
                 append("🌳 ネットワークツリー（ゲートウェイ起点の整理表示）\n")
-                val gateway = if (array.length() > 0) array.getJSONObject(0).optString("gateway", "不明") else "不明"
+                val prefs = getSharedPreferences(ScanService.PREFS, MODE_PRIVATE)
+                val gateway = if (array.length() > 0) array.getJSONObject(0).optString("gateway", prefs.getString(ScanService.KEY_GATEWAY, "不明")) else prefs.getString(ScanService.KEY_GATEWAY, "不明") ?: "不明"
                 val routerName = if (array.length() > 0) array.getJSONObject(0).optString("gatewayName", "") else ""
                 append("📡 ルーター: ").append(routerName.ifBlank { "名称不明" })
                     .append(" / ").append(gateway).append("\n")
