@@ -70,7 +70,9 @@ class ScanService : Service() {
             val local = link.address as Inet4Address
             val hosts = try { Ipv4Subnet.hostAddresses(local.address, link.prefixLength) }
                 catch (e: IllegalArgumentException) { publish(e.message ?: "探索範囲外"); return }
-            val gateway = lp.routes.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress ?: "不明"
+            val gatewayAddress = lp.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway
+            val gateway = gatewayAddress?.hostAddress ?: "不明"
+            val gatewayName = try { gatewayAddress?.canonicalHostName?.takeIf { it != gateway } ?: "" } catch (_: Exception) { "" }
             val deep = mode == MODE_DEEP
             val deadline = System.currentTimeMillis() + if (deep) DEEP_DURATION_MS else SINGLE_RUN_LIMIT_MS
             val rounds = if (deep) Int.MAX_VALUE else 1
@@ -101,6 +103,7 @@ class ScanService : Service() {
                                     .put("mac", lookupArpMac(address.hostAddress ?: ""))
                                     .put("ports", JSONArray(ports))
                                     .put("gateway", gateway)
+                                    .put("gatewayName", gatewayName)
                                     .put("lastSeen", System.currentTimeMillis())
                                 synchronized(found) { found[address.hostAddress ?: ""] = item }
                             }
@@ -115,7 +118,7 @@ class ScanService : Service() {
                 } finally {
                     pool.shutdownNow()
                 }
-                saveResults(found)
+                saveResults(found, gateway)
                 publish("ラウンド $round 完了：検出 ${found.size} 台")
                 if (!deep) break
                 val elapsed = System.currentTimeMillis() - roundStart
@@ -160,10 +163,16 @@ class ScanService : Service() {
         return open
     }
 
-    private fun saveResults(found: Map<String, JSONObject>) {
+    private fun saveResults(found: Map<String, JSONObject>, gateway: String) {
         val array = JSONArray()
         synchronized(found) { found.values.forEach { array.put(it) } }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_RESULTS, array.toString()).apply()
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val historyKey = "history_" + gateway.replace(Regex("[^0-9A-Za-z_.-]"), "_")
+        val oldHistory = try { JSONArray(prefs.getString(historyKey, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val history = JSONArray()
+        history.put(JSONObject().put("savedAt", System.currentTimeMillis()).put("devices", array))
+        for (i in 0 until minOf(oldHistory.length(), 19)) history.put(oldHistory.getJSONObject(i))
+        prefs.edit().putString(KEY_RESULTS, array.toString()).putString(historyKey, history.toString()).apply()
     }
 
     private fun publish(message: String) {
