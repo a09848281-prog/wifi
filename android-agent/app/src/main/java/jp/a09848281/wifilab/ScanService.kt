@@ -57,7 +57,11 @@ class ScanService : Service() {
                 return
             }
             val lp = cm.getLinkProperties(network)
-            val link = lp?.linkAddresses?.firstOrNull { it.address is Inet4Address }
+            if (lp == null) {
+                publish("ネットワーク詳細を取得できません")
+                return
+            }
+            val link = lp.linkAddresses.firstOrNull { it.address is Inet4Address }
             if (link == null || !(link.address as Inet4Address).isSiteLocalAddress) {
                 publish("プライベートIPv4 Wi-Fiを確認できません")
                 return
@@ -76,17 +80,19 @@ class ScanService : Service() {
                 val roundStart = System.currentTimeMillis()
                 publish("ラウンド $round：${hosts.size} アドレスを確認中")
                 val pool = Executors.newFixedThreadPool(12)
-                val futures = hosts.map { bytes ->
-                    pool.submit {
-                        if (cancelled || Thread.currentThread().isInterrupted) return@submit
+                val latch = java.util.concurrent.CountDownLatch(hosts.size)
+                hosts.forEach { bytes ->
+                    pool.execute {
                         try {
+                            if (cancelled || Thread.currentThread().isInterrupted) return@execute
                             val address = InetAddress.getByAddress(bytes)
-                            val reachable = try { address.isReachable(500) } catch (_: Exception) { false }
+                            val reachable = try { address.isReachable(450) } catch (_: Exception) { false }
                             val hostname = try {
                                 val reverse = address.canonicalHostName
                                 if (reverse == address.hostAddress) "" else reverse.take(128)
                             } catch (_: Exception) { "" }
-                            val ports = if (mode == MODE_DETAIL || deep) checkPorts(address) else emptyList()
+                            val probePorts = if (mode == MODE_DETAIL || deep) DETAIL_PORTS else FAST_PORTS
+                            val ports = checkPorts(address, probePorts)
                             if (reachable || hostname.isNotBlank() || ports.isNotEmpty()) {
                                 val item = JSONObject()
                                     .put("ip", address.hostAddress ?: "")
@@ -96,13 +102,17 @@ class ScanService : Service() {
                                     .put("lastSeen", System.currentTimeMillis())
                                 synchronized(found) { found[address.hostAddress ?: ""] = item }
                             }
-                        } catch (_: Exception) { }
+                        } catch (_: Exception) {
+                        } finally {
+                            latch.countDown()
+                        }
                     }
                 }
-                futures.forEach { future ->
-                    try { future.get(3, TimeUnit.SECONDS) } catch (_: Exception) { }
+                try { latch.await(18, TimeUnit.SECONDS) } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                } finally {
+                    pool.shutdownNow()
                 }
-                pool.shutdownNow()
                 saveResults(found)
                 publish("ラウンド $round 完了：検出 ${found.size} 台")
                 if (!deep) break
@@ -121,8 +131,7 @@ class ScanService : Service() {
         }
     }
 
-    private fun checkPorts(host: InetAddress): List<Int> {
-        val ports = listOf(22, 53, 80, 139, 443, 445, 554, 631, 8000, 8080, 8443, 9100)
+    private fun checkPorts(host: InetAddress, ports: List<Int>): List<Int> {
         val open = ArrayList<Int>()
         for (port in ports) {
             if (cancelled || Thread.currentThread().isInterrupted) break
@@ -186,5 +195,7 @@ class ScanService : Service() {
         private const val DEEP_DURATION_MS = 10 * 60 * 1000L
         private const val DEEP_INTERVAL_MS = 20_000L
         private const val SINGLE_RUN_LIMIT_MS = 45_000L
+        private val FAST_PORTS = listOf(80, 443, 554, 8080)
+        private val DETAIL_PORTS = listOf(22, 53, 80, 139, 443, 445, 554, 631, 8000, 8080, 8443, 9100)
     }
 }
