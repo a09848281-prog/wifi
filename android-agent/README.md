@@ -1,27 +1,51 @@
-# Android Agent — implementation notes
+# Android Agent
 
-Status: design only; no APK is included yet.
+Target test device: **Samsung Galaxy A22 5G / Android 13**.
 
-## Local-only hotspot
+## v0.2.0 included in this repository
 
-The first Android prototype can use WifiManager.startLocalOnlyHotspot. This creates a local-only Wi-Fi network for nearby devices to communicate with the host; Android's API documentation explicitly states that this network does not provide Internet access.
+- Kotlin Android app project under `android-agent/`.
+- Runtime permission request for Android 13 Nearby Wi-Fi Devices.
+- Start / stop using the public `WifiManager.startLocalOnlyHotspot` API.
+- Display the SSID and passphrase returned by Android.
+- Handle `onStarted`, `onStopped`, and `onFailed` callbacks.
+- Do not write Wi-Fi credentials to logs or persistent storage.
+- Unit-tested 1 MB = 1,000,000 byte quota calculation.
 
-For apps targeting Android 13 / API 33 or later, the documented permissions include CHANGE_WIFI_STATE and NEARBY_WIFI_DEVICES. The implementation must handle onStarted, onStopped, and onFailed, and close LocalOnlyHotspotReservation when stopping. The user may stop the hotspot in system settings, and the app must reflect that callback rather than assuming it stays active.
+## Important Android platform limits
 
-Reference:
-- https://developer.android.com/reference/android/net/wifi/WifiManager#startLocalOnlyHotspot(android.net.wifi.WifiManager.LocalOnlyHotspotCallback,android.os.Handler)
+The app uses `WifiManager.startLocalOnlyHotspot`. Android documents that this creates a local-only Wi-Fi network and **does not provide Internet access**. Therefore this app cannot claim to replace normal Android tethering.
 
-## Internet tethering
+A regular third-party Android app cannot start and control the system's Internet tethering as if it were a privileged Settings application. Client association lists, per-client byte counters, and reliable per-client WAN firewall enforcement are not exposed by the LocalOnlyHotspot public API.
 
-LocalOnlyHotspot is not a replacement for Android Internet tethering. A separate investigation and device test is required before claiming that a normal app can start and manage Internet tethering on the target device. The Android app must not pretend that a local-only hotspot has Internet access.
+Android `NetworkStatsManager` normally exposes the calling app's statistics. Device-wide or other-app statistics require special access, device-owner, profile-owner, or carrier privileges. It does not provide per-hotspot-client accounting to an ordinary application.
 
-## Required tests before release
+This app therefore does not claim to:
+- see every device joined to the hotspot;
+- enforce a 1 MB quota for each connected client;
+- ban devices from the OS hotspot;
+- share mobile data / internet through LocalOnlyHotspot;
+- monitor other devices' browsing URLs or passwords.
 
-- Galaxy A22 5G / Android 13 permission flow
-- Permission denied / permission revoked
-- Wi-Fi disabled or incompatible radio mode
-- OS settings stops the hotspot
-- Background / foreground lifecycle
-- Host restart and reservation cleanup
-- Multiple clients and local-only connectivity
-- Verify no Internet routing is claimed when the OS provides local-only mode
+Those functions require supported OS / OEM privileged APIs or a separate network gateway architecture. They remain unimplemented until proven on the target device.
+
+## Build
+
+From this directory:
+
+    gradle :app:assembleDebug
+    gradle :app:testDebugUnitTest
+
+The workflow `.github/workflows/android-agent.yml` builds and uploads a debug APK artifact named `wifi-lab-android-debug-apk`.
+
+## Install and test on the Galaxy A22 5G
+
+1. Download `wifi-lab-android-debug-apk` from the successful GitHub Actions run.
+2. Install `app-debug.apk` on the Galaxy A22 5G.
+3. Open **WiFi Lab Host**.
+4. Tap **Wi-Fiを開始** and allow **付近のデバイス**.
+5. Confirm Android reports the hotspot as started and displays the SSID/password.
+6. Connect a second device and verify it joins the local-only network. It will not have Internet access through this hotspot.
+7. Tap **停止** and confirm the hotspot closes.
+
+Do not test on a production network. Do not assume that a successful build means the app has been tested on the physical phone.
