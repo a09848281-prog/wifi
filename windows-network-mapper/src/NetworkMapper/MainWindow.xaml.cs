@@ -50,11 +50,19 @@ public partial class MainWindow : Window
             return;
         }
 
+        var selectedMode = ProfileBox.SelectedIndex;
         IReadOnlyList<int> ports;
         try
         {
-            ports = NetworkTargetParser.ParsePorts(PortsBox.Text);
+            var customPorts = NetworkTargetParser.ParsePorts(PortsBox.Text);
             _ = NetworkTargetParser.Parse(TargetBox.Text);
+            ports = selectedMode switch
+            {
+                0 => customPorts.Intersect(NetworkScanner.FastPorts).DefaultIfEmpty().Where(p => p != 0).ToArray() is { Length: > 0 } fast
+                    ? fast : customPorts,
+                2 => customPorts.Concat(NetworkScanner.DeepPorts).Distinct().Order().Take(64).ToArray(),
+                _ => customPorts
+            };
         }
         catch (Exception ex)
         {
@@ -62,7 +70,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        var selectedMode = ProfileBox.SelectedIndex;
         var maximumDuration = selectedMode switch
         {
             0 => TimeSpan.FromSeconds(30),
