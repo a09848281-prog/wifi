@@ -424,7 +424,7 @@ public sealed class NetworkScanner
     {
         var evidence = new List<string>();
         if (ping?.Status == IPStatus.Success)
-            evidence.Add($"ICMP応答 TTL={ping.Options is null ? "不明" : ping.Options.Ttl.ToString()}");
+            evidence.Add($"ICMP応答 TTL={(ping.Options is null ? "不明" : ping.Options.Ttl.ToString())}");
         if (mac != "取得不可") evidence.Add("Windows ARPテーブルからMAC取得");
         if (!string.IsNullOrWhiteSpace(hostname) && hostname != "不明") evidence.Add("逆引きDNS名");
         if (ports.Count > 0) evidence.Add("TCP接続確認: " + string.Join(",", ports));
