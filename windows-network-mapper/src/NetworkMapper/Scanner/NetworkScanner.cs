@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Buffers.Binary;
+using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -377,7 +378,7 @@ public sealed class NetworkScanner
     {
         try
         {
-            var entry = await Dns.GetHostEntryAsync(ip, token).WaitAsync(TimeSpan.FromMilliseconds(700), token);
+            var entry = await Dns.GetHostEntryAsync(ip).WaitAsync(TimeSpan.FromMilliseconds(700), token);
             return string.IsNullOrWhiteSpace(entry.HostName) ? "不明" : entry.HostName;
         }
         catch (Exception ex) when (ex is SocketException or TimeoutException or OperationCanceledException)
@@ -423,7 +424,7 @@ public sealed class NetworkScanner
     {
         var evidence = new List<string>();
         if (ping?.Status == IPStatus.Success)
-            evidence.Add($"ICMP応答 TTL={ping.Options?.Ttl?.ToString() ?? "不明"}");
+            evidence.Add($"ICMP応答 TTL={ping.Options is null ? "不明" : ping.Options.Ttl.ToString()}");
         if (mac != "取得不可") evidence.Add("Windows ARPテーブルからMAC取得");
         if (!string.IsNullOrWhiteSpace(hostname) && hostname != "不明") evidence.Add("逆引きDNS名");
         if (ports.Count > 0) evidence.Add("TCP接続確認: " + string.Join(",", ports));
