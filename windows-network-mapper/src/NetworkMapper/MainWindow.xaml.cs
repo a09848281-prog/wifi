@@ -56,13 +56,19 @@ public partial class MainWindow : Window
         {
             var customPorts = NetworkTargetParser.ParsePorts(PortsBox.Text);
             _ = NetworkTargetParser.Parse(TargetBox.Text);
-            ports = selectedMode switch
+            if (selectedMode == 0)
             {
-                0 => customPorts.Intersect(NetworkScanner.FastPorts).DefaultIfEmpty().Where(p => p != 0).ToArray() is { Length: > 0 } fast
-                    ? fast : customPorts,
-                2 => customPorts.Concat(NetworkScanner.DeepPorts).Distinct().Order().Take(64).ToArray(),
-                _ => customPorts
-            };
+                var fastPorts = customPorts.Intersect(NetworkScanner.FastPorts).ToArray();
+                ports = fastPorts.Length > 0 ? fastPorts : customPorts;
+            }
+            else if (selectedMode == 2)
+            {
+                ports = customPorts.Concat(NetworkScanner.DeepPorts).Distinct().Order().Take(64).ToArray();
+            }
+            else
+            {
+                ports = customPorts;
+            }
         }
         catch (Exception ex)
         {
