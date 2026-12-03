@@ -322,7 +322,7 @@ public sealed class NetworkScanner
         try
         {
             using var ping = new Ping();
-            return await ping.SendPingAsync(ip, timeout, new byte[32], new PingOptions(64, true), token);
+            return await ping.SendPingAsync(ip, TimeSpan.FromMilliseconds(timeout), new byte[32], new PingOptions(64, true), token);
         }
         catch (Exception ex) when (ex is PingException or SocketException or OperationCanceledException)
         {
@@ -537,7 +537,7 @@ public static class ProtocolDiscovery
                     }
                 }
             }
-            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ObjectDisposedException or ArgumentException)
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ObjectDisposedException or ArgumentException or NetworkInformationException)
             {
                 // An interface without IPv6 multicast support is skipped, not fatal to the scan.
             }
