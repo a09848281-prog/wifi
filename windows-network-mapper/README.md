@@ -1,6 +1,6 @@
 # Network Mapper for Windows
 
-Windows専用の高機能ネットワーク発見・インベントリーアプリの独立した試作です。Android側のソースを変更せず、`windows-network-mapper/` 以下だけで管理します。
+Windows 10 / 11 向けの高機能ネットワーク発見・インベントリーアプリの独立した試作です。Android側のソースを変更せず、`windows-network-mapper/` 以下だけで管理します。
 
 ## v0.1.0 の実装内容
 
@@ -13,14 +13,14 @@ Windows専用の高機能ネットワーク発見・インベントリーアプ�
 - SSDP、mDNS、WS-Discovery のベストエフォート探索
 - TTL等からの控えめなOS候補・機器種別の推定
 - ビジュアル一覧、ツリー、詳細情報、ログ
-- SQLite履歴、JSON / CSV出力
+- SQLite履歴（Windows標準の winsqlite3.dll を利用）、JSON / CSV出力
 - 高速（最大30秒）・標準（最大2分）・超じっくり（最大10分）
 - 中止時に取得済み結果を保存
 - スキャン前に調査権限の確認が必要
 
 ## Windowsでの利用
 
-GitHub Actionsの `network-mapper-windows-v0.1.0` アーティファクトは、.NETランタイムを含む自己完結型 win-x64 ビルドを出力します。Nmap、Npcap、.NETランタイムの個別インストールは不要です。初回起動時はWindows Defenderファイアウォールがネットワーク通信を確認する場合があります。
+GitHub Actionsの `network-mapper-windows-v0.1.0` アーティファクトは、.NETランタイムを含む自己完結型 win-x64 ビルドを出力します。Nmap、Npcap、.NETランタイム、SQLite DLLの個別インストールは不要です。SQLiteにはWindows 10以降に標準搭載される `winsqlite3.dll` を使用します。初回起動時はWindows Defenderファイアウォールがネットワーク通信を確認する場合があります。
 
 ソースからビルドする場合：
 
