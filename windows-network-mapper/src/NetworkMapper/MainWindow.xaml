@@ -1,0 +1,234 @@
+<Window x:Class="NetworkMapper.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Network Mapper" Height="900" Width="1480" MinHeight="720" MinWidth="1120"
+        WindowStartupLocation="CenterScreen" Background="#F3F6FC">
+    <Window.Resources>
+        <Style TargetType="TabItem">
+            <Setter Property="Padding" Value="18,10"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="RowHeight" Value="38"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="AlternatingRowBackground" Value="#F8FAFC"/>
+        </Style>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#172033"/>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="226"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <Border Grid.Column="0" Background="#111D35">
+            <DockPanel Margin="0">
+                <StackPanel DockPanel.Dock="Top" Margin="22,28,18,28">
+                    <TextBlock Text="NETWORK" Foreground="#91A7CC" FontSize="11" FontWeight="Bold"/>
+                    <TextBlock Text="MAPPER" Foreground="White" FontSize="25" FontWeight="Bold" Margin="0,3,0,0"/>
+                    <TextBlock Text="Windows Edition · v0.1.0" Foreground="#A8B8D2" FontSize="11" Margin="0,5,0,0"/>
+                </StackPanel>
+                <StackPanel Margin="12,0">
+                    <TextBlock Text="WORKSPACE" Foreground="#7286A8" FontSize="10" FontWeight="Bold" Margin="12,0,0,10"/>
+                    <Button Content="▦  ダッシュボード" HorizontalContentAlignment="Left" Background="#243859" Foreground="White" Click="Dashboard_Click"/>
+                    <Button Content="⌕  デバイススキャン" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="Devices_Click"/>
+                    <Button Content="◇  ネットワークマップ" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="Map_Click"/>
+                    <Button Content="☷  ツリー表示" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="Tree_Click"/>
+                    <Button Content="◷  スキャン履歴" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="History_Click"/>
+                    <Separator Margin="8,20" Background="#354766"/>
+                    <TextBlock Text="TOOLS" Foreground="#7286A8" FontSize="10" FontWeight="Bold" Margin="12,0,0,10"/>
+                    <Button Content="⇩  JSON / CSV 出力" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="ExportJson_Click"/>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="22,18">
+                    <TextBlock Text="AUTHORIZED NETWORKS ONLY" Foreground="#93A6C6" FontSize="9" FontWeight="Bold"/>
+                    <TextBlock Text="No Nmap · No Npcap" Foreground="#6F86A9" FontSize="10" Margin="0,5,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Column="1" Margin="26,22,26,22">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" Margin="0,0,0,18">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Network Overview" FontSize="25" FontWeight="Bold"/>
+                    <TextBlock Text="許可されたネットワークの機器発見・情報整理" Foreground="#64748B" Margin="0,4,0,0"/>
+                </StackPanel>
+                <Border Grid.Column="1" Background="White" CornerRadius="9" Padding="14,9" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="8" Height="8" Fill="#16A34A" Margin="0,0,8,0"/>
+                        <TextBlock Text="ローカル解析 · 外部AI不使用" FontSize="11" Foreground="#475569"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Border Grid.Row="1" Background="White" CornerRadius="12" Padding="16" Margin="0,0,0,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2.1*"/>
+                        <ColumnDefinition Width="2.1*"/>
+                        <ColumnDefinition Width="1.1*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <TextBlock Text="対象 IPv4 / CIDR" FontSize="11" Foreground="#64748B" FontWeight="SemiBold"/>
+                        <TextBox x:Name="TargetBox" Text="auto" Padding="10,8" Margin="0,5,0,0" BorderBrush="#CBD5E1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                        <TextBlock Text="TCPポート（例：22,80,443,8000-8010）" FontSize="11" Foreground="#64748B" FontWeight="SemiBold"/>
+                        <TextBox x:Name="PortsBox" Text="22,53,80,135,443,445,554,631,1900,2869,3389,3702,5357,8080,8443,9100" Padding="10,8" Margin="0,5,0,0" BorderBrush="#CBD5E1"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Margin="0,0,12,0">
+                        <TextBlock Text="モード" FontSize="11" Foreground="#64748B" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="ProfileBox" SelectedIndex="1" Padding="7" Margin="0,5,0,0">
+                            <ComboBoxItem Content="高速 · 最大30秒"/>
+                            <ComboBoxItem Content="標準 · 最大2分"/>
+                            <ComboBoxItem Content="超じっくり · 最大10分"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" VerticalAlignment="Bottom" Orientation="Horizontal">
+                        <Button x:Name="StartButton" Content="▶ スキャン開始" Background="#2563EB" Foreground="White" Padding="17,10" Click="StartScan_Click"/>
+                        <Button x:Name="CancelButton" Content="■ 中止" Background="#FEE2E2" Foreground="#991B1B" IsEnabled="False" Click="CancelScan_Click"/>
+                    </StackPanel>
+                    <Button Grid.Column="4" Content="自動範囲" Background="#E2E8F0" Foreground="#334155" VerticalAlignment="Bottom" Click="AutoRange_Click"/>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="2" Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <ProgressBar x:Name="ScanProgressBar" Height="7" Minimum="0" Maximum="100" Value="0" Background="#E2E8F0" Foreground="#2563EB"/>
+                    <TextBlock x:Name="StatusText" Text="待機中 · 自動範囲はプライベートIPv4の最大/24を使用" FontSize="11" Foreground="#64748B" Margin="0,6,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="DeviceCountText" Grid.Column="1" Text="0 devices" FontSize="12" FontWeight="Bold" Foreground="#334155" VerticalAlignment="Center" Margin="20,0,0,0"/>
+            </Grid>
+
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="1.25*"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Background="White" CornerRadius="12" Padding="8" Margin="0,0,14,0">
+                    <TabControl x:Name="MainTabs" BorderThickness="0">
+                        <TabItem Header="デバイス一覧">
+                            <DataGrid x:Name="DeviceGrid" ItemsSource="{Binding Devices}" SelectionChanged="DeviceGrid_SelectionChanged">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="IPアドレス" Binding="{Binding IpAddress}" Width="125"/>
+                                    <DataGridTextColumn Header="ホスト名" Binding="{Binding HostName}" Width="*"/>
+                                    <DataGridTextColumn Header="MAC" Binding="{Binding MacAddress}" Width="145"/>
+                                    <DataGridTextColumn Header="機器タイプ候補" Binding="{Binding DeviceType}" Width="145"/>
+                                    <DataGridTextColumn Header="OS候補" Binding="{Binding OsCandidate}" Width="160"/>
+                                    <DataGridTextColumn Header="信頼度" Binding="{Binding OsConfidence, StringFormat={}{0}%}" Width="65"/>
+                                    <DataGridTextColumn Header="開放ポート" Binding="{Binding OpenPortsText}" Width="150"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+                        <TabItem Header="ビジュアルマップ">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="14">
+                                    <TextBlock Text="ネットワーク構成（検出情報からの推定）" FontSize="15" FontWeight="Bold" Margin="0,0,0,12"/>
+                                    <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="12" Padding="18" HorizontalAlignment="Center" MinWidth="230">
+                                        <StackPanel HorizontalAlignment="Center">
+                                            <TextBlock Text="🌐 / 📡" FontSize="25" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="このPC / デフォルトゲートウェイ" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="機器の実際の物理接続を示すものではありません" FontSize="10" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Text="検出された機器" FontWeight="Bold" Margin="0,18,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding Devices}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="#DCE4EF" BorderThickness="1" CornerRadius="9" Padding="12" Margin="4" Width="180">
+                                                    <StackPanel>
+                                                        <TextBlock Text="▣" FontSize="19" Foreground="#2563EB"/>
+                                                        <TextBlock Text="{Binding IpAddress}" FontWeight="Bold" Margin="0,5,0,0"/>
+                                                        <TextBlock Text="{Binding HostName}" FontSize="11" Foreground="#64748B" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding DeviceType}" FontSize="10" Margin="0,5,0,0"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="ツリー">
+                            <TreeView x:Name="DeviceTree" Margin="10"/>
+                        </TabItem>
+                        <TabItem Header="スキャンログ">
+                            <ListBox x:Name="LogList" BorderThickness="0" FontFamily="Consolas" FontSize="11"/>
+                        </TabItem>
+                        <TabItem Header="履歴">
+                            <DataGrid x:Name="HistoryGrid" ItemsSource="{Binding History}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="日時" Binding="{Binding ScannedAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="155"/>
+                                    <DataGridTextColumn Header="対象" Binding="{Binding Target}" Width="130"/>
+                                    <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="115"/>
+                                    <DataGridTextColumn Header="ホスト名" Binding="{Binding HostName}" Width="*"/>
+                                    <DataGridTextColumn Header="OS候補" Binding="{Binding OsCandidate}" Width="150"/>
+                                    <DataGridTextColumn Header="ポート" Binding="{Binding Ports}" Width="150"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </TabItem>
+                    </TabControl>
+                </Border>
+
+                <Border Grid.Column="1" Background="White" CornerRadius="12" Padding="17">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <TextBlock Text="DEVICE INSPECTOR" FontSize="10" Foreground="#64748B" FontWeight="Bold"/>
+                            <TextBlock Text="機器の詳細" FontSize="20" FontWeight="Bold" Margin="0,4,0,16"/>
+                            <TextBlock Text="選択した機器" FontSize="11" Foreground="#64748B"/>
+                            <TextBlock x:Name="DetailIp" Text="未選択" FontSize="18" FontWeight="Bold" Margin="0,3,0,14"/>
+                            <Separator/>
+                            <TextBlock Text="ホスト名" Foreground="#64748B" FontSize="10" Margin="0,12,0,2"/>
+                            <TextBlock x:Name="DetailHost" Text="—" TextWrapping="Wrap"/>
+                            <TextBlock Text="MACアドレス" Foreground="#64748B" FontSize="10" Margin="0,12,0,2"/>
+                            <TextBlock x:Name="DetailMac" Text="—"/>
+                            <TextBlock Text="メーカー" Foreground="#64748B" FontSize="10" Margin="0,12,0,2"/>
+                            <TextBlock x:Name="DetailManufacturer" Text="—" TextWrapping="Wrap"/>
+                            <TextBlock Text="OS推定" Foreground="#64748B" FontSize="10" Margin="0,12,0,2"/>
+                            <TextBlock x:Name="DetailOs" Text="—" TextWrapping="Wrap"/>
+                            <TextBlock Text="開放ポート / サービス" Foreground="#64748B" FontSize="10" Margin="0,12,0,2"/>
+                            <TextBlock x:Name="DetailPorts" Text="—" TextWrapping="Wrap"/>
+                            <TextBlock Text="発見プロトコル" Foreground="#64748B" FontSize="10" Margin="0,12,0,2"/>
+                            <TextBlock x:Name="DetailProtocols" Text="—" TextWrapping="Wrap"/>
+                            <TextBlock Text="検出根拠" Foreground="#64748B" FontSize="10" Margin="0,12,0,2"/>
+                            <TextBlock x:Name="DetailEvidence" Text="—" TextWrapping="Wrap"/>
+                            <Border Background="#FFF7ED" CornerRadius="8" Padding="10" Margin="0,18,0,0">
+                                <TextBlock Text="OS推定の信頼度は参考値です。TTLだけでOSや型番を断定しません。" TextWrapping="Wrap" Foreground="#9A3412" FontSize="10"/>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </Grid>
+
+            <TextBlock Grid.Row="4" Text="IPv6はローカルアドレスの表示と対応プロトコルの探索を段階対応。IPv6全アドレス空間の総当たりは行いません。" Foreground="#64748B" FontSize="10" Margin="2,9,0,0"/>
+        </Grid>
+    </Grid>
+</Window>
