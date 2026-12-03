@@ -1,9 +1,12 @@
 using Microsoft.Data.Sqlite;
+using System.IO;
 
 namespace NetworkMapper;
 
 public sealed class HistoryStore
 {
+    static HistoryStore() => SQLitePCL.Batteries.Init();
+
     private readonly string _databasePath;
 
     public HistoryStore()
