@@ -215,6 +215,7 @@ public sealed class NetworkScanner
         using var timeLimit = new CancellationTokenSource(options.MaximumDuration);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeLimit.Token);
         using var gate = new SemaphoreSlim(options.Concurrency, options.Concurrency);
+        using var portGate = new SemaphoreSlim(128, 128);
         var completed = 0;
 
         progress?.Report(new ScanProgress(0, range.Hosts.Count, range.Cidr, "対象範囲を確認しました"));
@@ -225,7 +226,7 @@ public sealed class NetworkScanner
             try
             {
                 var pingReply = await TryPingAsync(ip, options.ConnectTimeoutMs, linked.Token);
-                var openPorts = await ProbePortsAsync(ip, options.Ports, options.ConnectTimeoutMs, linked.Token);
+                var openPorts = await ProbePortsAsync(ip, options.Ports, options.ConnectTimeoutMs, linked.Token, portGate);
                 if (pingReply is null && openPorts.Count == 0)
                     return;
 
@@ -330,20 +331,34 @@ public sealed class NetworkScanner
         }
     }
 
-    private static async Task<List<int>> ProbePortsAsync(IPAddress ip, IReadOnlyList<int> ports, int timeout, CancellationToken token)
+    private static async Task<List<int>> ProbePortsAsync(IPAddress ip, IReadOnlyList<int> ports, int timeout, CancellationToken token, SemaphoreSlim portGate)
     {
         var found = new ConcurrentBag<int>();
         var tasks = ports.Select(async port =>
         {
-            using var client = new TcpClient(AddressFamily.InterNetwork);
+            await portGate.WaitAsync(token);
             try
             {
-                await client.ConnectAsync(ip, port, token).WaitAsync(TimeSpan.FromMilliseconds(timeout), token);
-                found.Add(port);
+                using var client = new TcpClient(AddressFamily.InterNetwork);
+                using var connectBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
+                connectBudget.CancelAfter(timeout);
+                try
+                {
+                    await client.ConnectAsync(ip, port, connectBudget.Token);
+                    found.Add(port);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    // This one port exceeded its bounded connect timeout.
+                }
+                catch (SocketException)
+                {
+                    // Closed or filtered TCP port.
+                }
             }
-            catch (Exception ex) when (ex is SocketException or TimeoutException or OperationCanceledException)
+            finally
             {
-                if (ex is OperationCanceledException) throw;
+                portGate.Release();
             }
         });
         await Task.WhenAll(tasks);
