@@ -30,7 +30,7 @@ public sealed class DeviceRecord
 
 public sealed record ScanProgress(int Completed, int Total, string CurrentTarget, string Message);
 public sealed record ScanSummary(IReadOnlyList<DeviceRecord> Devices, string Target, DateTimeOffset StartedAt,
-    DateTimeOffset FinishedAt, bool TimeLimitReached, IReadOnlyList<string> LocalIpv6Addresses);
+    DateTimeOffset FinishedAt, bool TimeLimitReached, bool WasCancelled, IReadOnlyList<string> LocalIpv6Addresses);
 
 public sealed class ScanOptions
 {
@@ -266,15 +266,13 @@ public sealed class NetworkScanner
         {
             await Task.WhenAll(tasks);
         }
-        catch (OperationCanceledException) when (timeLimit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            // The 10-minute budget expired. Return all results collected so far.
+            // A user cancellation or the time budget keeps all completed host results.
         }
 
-        if (cancellationToken.IsCancellationRequested)
-            cancellationToken.ThrowIfCancellationRequested();
-
-        if (!timeLimit.IsCancellationRequested)
+        var wasCancelled = cancellationToken.IsCancellationRequested;
+        if (!wasCancelled && !timeLimit.IsCancellationRequested)
         {
             var observations = await ProtocolDiscovery.DiscoverAsync(TimeSpan.FromSeconds(6), linked.Token);
             foreach (var observation in observations)
@@ -302,7 +300,7 @@ public sealed class NetworkScanner
         var localIpv6 = GetLocalIpv6Addresses();
         var sorted = devices.Values.OrderByDescending(d => d.IsGateway).ThenBy(d => ToSortableIp(d.IpAddress)).ToList();
         return new ScanSummary(sorted, range.Cidr, started, DateTimeOffset.Now,
-            timeLimit.IsCancellationRequested && !cancellationToken.IsCancellationRequested, localIpv6);
+            timeLimit.IsCancellationRequested && !wasCancelled, wasCancelled, localIpv6);
     }
 
     public static IReadOnlyList<string> GetLocalIpv6Addresses()
@@ -516,14 +514,19 @@ public static class ProtocolDiscovery
             var until = DateTimeOffset.UtcNow + timeout;
             while (DateTimeOffset.UtcNow < until && !token.IsCancellationRequested)
             {
-                var receive = udp.ReceiveAsync(token).AsTask();
-                var delay = Task.Delay(250, token);
-                var completed = await Task.WhenAny(receive, delay);
-                if (completed != receive) continue;
-                var packet = await receive;
-                var text = Encoding.UTF8.GetString(packet.Buffer);
-                var detail = protocol == "SSDP" ? ExtractSsdpSummary(text) : Summarize(text);
-                results.Add(new ProtocolObservation(packet.RemoteEndPoint.Address, protocol, detail));
+                using var receiveBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
+                receiveBudget.CancelAfter(TimeSpan.FromMilliseconds(350));
+                try
+                {
+                    var packet = await udp.ReceiveAsync(receiveBudget.Token);
+                    var text = Encoding.UTF8.GetString(packet.Buffer);
+                    var detail = protocol == "SSDP" ? ExtractSsdpSummary(text) : Summarize(text);
+                    results.Add(new ProtocolObservation(packet.RemoteEndPoint.Address, protocol, detail));
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    // Poll again without leaving a pending receive on the socket.
+                }
             }
         }
         catch (Exception ex) when (ex is SocketException or OperationCanceledException or ObjectDisposedException)
