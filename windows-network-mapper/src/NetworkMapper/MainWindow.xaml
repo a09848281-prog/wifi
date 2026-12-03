@@ -45,7 +45,8 @@
                     <Button Content="◷  スキャン履歴" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="History_Click"/>
                     <Separator Margin="8,20" Background="#354766"/>
                     <TextBlock Text="TOOLS" Foreground="#7286A8" FontSize="10" FontWeight="Bold" Margin="12,0,0,10"/>
-                    <Button Content="⇩  JSON / CSV 出力" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="ExportJson_Click"/>
+                    <Button Content="⇩  JSON出力" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="ExportJson_Click"/>
+                    <Button Content="⇩  CSV出力" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#D9E4F5" Click="ExportCsv_Click"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="22,18">
                     <TextBlock Text="AUTHORIZED NETWORKS ONLY" Foreground="#93A6C6" FontSize="9" FontWeight="Bold"/>
@@ -92,6 +93,7 @@
                     <StackPanel Grid.Column="0" Margin="0,0,12,0">
                         <TextBlock Text="対象 IPv4 / CIDR" FontSize="11" Foreground="#64748B" FontWeight="SemiBold"/>
                         <TextBox x:Name="TargetBox" Text="auto" Padding="10,8" Margin="0,5,0,0" BorderBrush="#CBD5E1"/>
+                        <CheckBox x:Name="AuthorizationBox" Content="この範囲を調査する許可があります" IsChecked="False" FontSize="10" Foreground="#475569" Margin="0,6,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Margin="0,0,12,0">
                         <TextBlock Text="TCPポート（例：22,80,443,8000-8010）" FontSize="11" Foreground="#64748B" FontWeight="SemiBold"/>
@@ -228,7 +230,7 @@
                 </Border>
             </Grid>
 
-            <TextBlock Grid.Row="4" Text="IPv6はローカルアドレスの表示と対応プロトコルの探索を段階対応。IPv6全アドレス空間の総当たりは行いません。" Foreground="#64748B" FontSize="10" Margin="2,9,0,0"/>
+            <TextBlock x:Name="IPv6InfoText" Grid.Row="4" Text="IPv6: 検出前" Foreground="#64748B" FontSize="10" Margin="2,9,0,0"/>
         </Grid>
     </Grid>
 </Window>
