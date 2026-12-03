@@ -496,7 +496,7 @@ public static class ProtocolDiscovery
             Encoding.UTF8.GetBytes(probe), results, TimeSpan.FromSeconds(2), budget.Token);
 
         var ipv6SsdpPayload = Encoding.ASCII.GetBytes(
-            "M-SEARCH * HTTP/1.1\\r\\nHOST: [FF02::C]:1900\\r\\nMAN: \\\"ssdp:discover\\\"\\r\\nMX: 1\\r\\nST: ssdp:all\\r\\n\\r\\n");
+            "M-SEARCH * HTTP/1.1\r\nHOST: [FF02::C]:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n");
         await DiscoverIpv6Async("SSDP-IPv6", 1900, IPAddress.Parse("ff02::c"), ipv6SsdpPayload,
             results, TimeSpan.FromSeconds(1), budget.Token);
         await DiscoverIpv6Async("mDNS-IPv6", 5353, IPAddress.Parse("ff02::fb"), BuildMdnsQuery(),
