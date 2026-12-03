@@ -6,6 +6,7 @@
 - Bounded concurrent ICMP and TCP connect checks.
 - Reverse DNS lookup and Windows SendARP MAC retrieval.
 - Best-effort IPv4 SSDP, mDNS, and WS-Discovery multicast queries.
+- Best-effort link-local IPv6 mDNS and SSDP multicast probes scoped per active IPv6 interface.
 - Conservative TTL/port-based OS and device-type candidate labels.
 - SQLite scan history and JSON/CSV export.
 - Maximum scan budgets of 30 seconds, 2 minutes, or 10 minutes.
@@ -14,7 +15,7 @@
 
 ## Not implemented yet
 - Full IEEE OUI manufacturer database.
-- IPv6 neighbor discovery / IPv6 subnet scanning / IPv6 multicast protocol probes.
+- IPv6 NDP neighbor-cache enumeration and IPv6 subnet scanning.
 - SNMP sysDescr, NetBIOS node status, and full UPnP device-description XML parsing.
 - TCP SYN fingerprinting, raw packet inspection, service version detection, and reliable OS version identification.
 - Physical topology inference, background tray service, and live incremental row updates.
