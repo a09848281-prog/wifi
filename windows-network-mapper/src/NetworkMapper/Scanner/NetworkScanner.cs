@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -106,7 +107,7 @@ public static class NetworkTargetParser
         {
             if (prefix <= 30 && (i == 0 || i == hostCountLong - 1))
                 continue;
-            hosts.Add(new IPAddress(BitConverter.GetBytes(unchecked(networkValue + (uint)i))));
+            hosts.Add(new IPAddress(ToAddressBytes(unchecked(networkValue + (uint)i))));
         }
 
         if (hosts.Count == 0)
@@ -172,7 +173,14 @@ public static class NetworkTargetParser
         return bytes;
     }
 
-    private static uint ToUInt32(IPAddress ip) => BitConverter.ToUInt32(ip.GetAddressBytes());
+    private static uint ToUInt32(IPAddress ip) => BinaryPrimitives.ReadUInt32BigEndian(ip.GetAddressBytes());
+
+    private static byte[] ToAddressBytes(uint value)
+    {
+        var bytes = new byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(bytes, value);
+        return bytes;
+    }
 
     private static bool IsPrivateOrLinkLocal(IPAddress ip)
     {
@@ -384,7 +392,7 @@ public sealed class NetworkScanner
         try
         {
             var bytes = ip.GetAddressBytes();
-            var destination = BitConverter.ToUInt32(bytes, 0);
+            var destination = BinaryPrimitives.ReadUInt32BigEndian(bytes);
             var mac = new byte[8];
             var length = mac.Length;
             var result = SendARP(destination, 0, mac, ref length);
@@ -425,7 +433,7 @@ public sealed class NetworkScanner
     private static string ServiceName(int port) => KnownServices.TryGetValue(port, out var name) ? name : "unknown";
 
     private static uint ToSortableIp(string ip) => IPAddress.TryParse(ip, out var parsed)
-        ? BitConverter.ToUInt32(parsed.GetAddressBytes())
+        ? BinaryPrimitives.ReadUInt32BigEndian(parsed.GetAddressBytes())
         : uint.MaxValue;
 }
 
