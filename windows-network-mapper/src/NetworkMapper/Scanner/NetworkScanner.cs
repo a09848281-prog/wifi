@@ -275,7 +275,7 @@ public sealed class NetworkScanner
         var wasCancelled = cancellationToken.IsCancellationRequested;
         if (!wasCancelled && !timeLimit.IsCancellationRequested)
         {
-            var observations = await ProtocolDiscovery.DiscoverAsync(TimeSpan.FromSeconds(6), linked.Token);
+            var observations = await ProtocolDiscovery.DiscoverAsync(TimeSpan.FromSeconds(10), linked.Token);
             foreach (var observation in observations)
             {
                 var key = observation.Address.ToString();
@@ -495,7 +495,53 @@ public static class ProtocolDiscovery
         await DiscoverUdpAsync("WS-Discovery", 3702, IPAddress.Parse("239.255.255.250"),
             Encoding.UTF8.GetBytes(probe), results, TimeSpan.FromSeconds(2), budget.Token);
 
+        var ipv6SsdpPayload = Encoding.ASCII.GetBytes(
+            "M-SEARCH * HTTP/1.1\\r\\nHOST: [FF02::C]:1900\\r\\nMAN: \\\"ssdp:discover\\\"\\r\\nMX: 1\\r\\nST: ssdp:all\\r\\n\\r\\n");
+        await DiscoverIpv6Async("SSDP-IPv6", 1900, IPAddress.Parse("ff02::c"), ipv6SsdpPayload,
+            results, TimeSpan.FromSeconds(1), budget.Token);
+        await DiscoverIpv6Async("mDNS-IPv6", 5353, IPAddress.Parse("ff02::fb"), BuildMdnsQuery(),
+            results, TimeSpan.FromSeconds(1), budget.Token);
+
         return results.ToList();
+    }
+
+    private static async Task DiscoverIpv6Async(string protocol, int port, IPAddress multicast,
+        byte[] payload, ConcurrentBag<ProtocolObservation> results, TimeSpan timeout, CancellationToken token)
+    {
+        foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces()
+                     .Where(a => a.OperationalStatus == OperationalStatus.Up))
+        {
+            if (token.IsCancellationRequested) return;
+            try
+            {
+                var ipv6 = adapter.GetIPProperties().GetIPv6Properties();
+                if (ipv6 is null) continue;
+                using var udp = new UdpClient(AddressFamily.InterNetworkV6);
+                udp.Client.SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.MulticastInterface, ipv6.Index);
+                var scopedGroup = new IPAddress(multicast.GetAddressBytes(), ipv6.Index);
+                await udp.SendAsync(payload, new IPEndPoint(scopedGroup, port), token);
+                var until = DateTimeOffset.UtcNow + timeout;
+                while (DateTimeOffset.UtcNow < until && !token.IsCancellationRequested)
+                {
+                    using var receiveBudget = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    receiveBudget.CancelAfter(TimeSpan.FromMilliseconds(250));
+                    try
+                    {
+                        var packet = await udp.ReceiveAsync(receiveBudget.Token);
+                        var detail = Summarize(Encoding.UTF8.GetString(packet.Buffer));
+                        results.Add(new ProtocolObservation(packet.RemoteEndPoint.Address, protocol, detail));
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        // Keep polling this interface for the remainder of the short discovery window.
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or OperationCanceledException or ObjectDisposedException or ArgumentException)
+            {
+                // An interface without IPv6 multicast support is skipped, not fatal to the scan.
+            }
+        }
     }
 
     private static byte[] BuildMdnsQuery()
