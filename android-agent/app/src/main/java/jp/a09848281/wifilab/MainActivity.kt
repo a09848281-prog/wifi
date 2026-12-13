@@ -12,6 +12,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -29,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var tree: ExpandableListView
     private lateinit var apInfo: TextView
     private lateinit var ouiInfo: TextView
+    private lateinit var ouiRefreshButton: Button
     private val treeAdapter by lazy { DeviceTreeAdapter() }
     private var pendingApScan = false
 
@@ -60,10 +62,7 @@ class MainActivity : Activity() {
         showSavedResults()
         requestNotificationPermissionIfNeeded()
         OuiDatabase.initialize(this)
-        OuiDatabase.refreshAsync(this) { message ->
-            ouiInfo.text = message
-            reclassifySavedResults()
-        }
+        refreshOuiDatabase(force = false)
     }
 
     override fun onResume() {
@@ -78,7 +77,7 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFF3F6FA.toInt())
         }
         root.addView(TextView(this).apply {
-            text = "WiFi Scanner 2.0"
+            text = "WiFi Scanner 2.1"
             textSize = 27f
             setTextColor(0xFF182230.toInt())
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -159,7 +158,17 @@ class MainActivity : Activity() {
             setAdapter(treeAdapter)
             dividerHeight = 1
             setGroupIndicator(null)
-            isNestedScrollingEnabled = false
+            isNestedScrollingEnabled = true
+            isVerticalScrollBarEnabled = true
+            setOnTouchListener { child, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                        child.parent?.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        child.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
         }
         resultCard.addView(tree, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(480)
@@ -204,21 +213,31 @@ class MainActivity : Activity() {
             setPadding(0, 8, 0, 8)
         }
         dbCard.addView(ouiInfo, match())
-        dbCard.addView(Button(this).apply {
+        ouiRefreshButton = Button(this).apply {
             text = "IEEEメーカーDBを更新"
-            setOnClickListener {
-                ouiInfo.text = "IEEE公開データベースを取得中…"
-                OuiDatabase.refreshAsync(this@MainActivity, force = true) { message ->
-                    ouiInfo.text = message
-                    reclassifySavedResults()
-                }
-            }
-        }, match())
+            setOnClickListener { refreshOuiDatabase(force = true) }
+        }
+        dbCard.addView(ouiRefreshButton, match())
         root.addView(dbCard, match())
 
         val scroll = ScrollView(this).apply { isFillViewport = true }
         scroll.addView(root)
         setContentView(scroll)
+    }
+
+    private fun refreshOuiDatabase(force: Boolean) {
+        if (!::ouiRefreshButton.isInitialized || !::ouiInfo.isInitialized) return
+        ouiRefreshButton.isEnabled = false
+        ouiRefreshButton.text = "メーカーDB更新中…"
+        ouiInfo.text = "IEEE公開DBを確認・取得しています…"
+
+        OuiDatabase.refreshAsync(this, force = force) { message ->
+            if (isFinishing || isDestroyed) return@refreshAsync
+            ouiInfo.text = message
+            ouiRefreshButton.isEnabled = true
+            ouiRefreshButton.text = "IEEEメーカーDBを更新"
+            reclassifySavedResults()
+        }
     }
 
     private fun refreshNetworkInfo() { networkInfo.text = currentNetworkSummary() }
