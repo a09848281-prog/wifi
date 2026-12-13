@@ -1,4 +1,4 @@
-# WiFi Scanner 2.0 — Android
+# WiFi Scanner 2.1 — Android
 
 対象: Samsung Galaxy A22 5G / Android 13 を主対象とする、許可済みLAN向けネットワーク情報ビューアーです。
 
@@ -8,12 +8,12 @@
 - 高速 / 詳細 / 最大10分の継続スキャン
 - mDNS / DNS-SDサービス探索
 - SSDP / UPnPデバイス情報取得
-- IEEE MA-L OUIメーカーDBの更新・オフラインキャッシュ
+- IEEE MA-L / MA-M / MA-S メーカーDBの更新・オフラインキャッシュ（IEEE公式CSV＋予備ミラー）
 - 限定TCPサービスバナー、NetBIOS名
 - 任意の既知SNMPv2c read-only communityによるGET
 - OS・機器種別・モデル候補と判定根拠・信頼度
 - オンライン / オフライン候補 / 未確認の状態
-- 折りたたみネットワークツリー、履歴比較
+- スクロール可能な折りたたみネットワークツリー、履歴比較
 - 周辺APのSSID / BSSID / チャンネル / RSSI / セキュリティ表示
 - JSON / CSV共有
 
@@ -38,6 +38,14 @@ AP一覧の取得にはAndroidの位置情報サービスもONにする必要が
 - 完全な範囲スキャンを終了できなかった場合、未検出端末はオフライン確定でなく「未確認」です。
 - IPv6アドレスは表示し、mDNSサービスで特定できたIPv6端末を記録します。IPv6の巨大なサブネットを走査しません。
 
+## v2.1 の修正
+- OUIデータベースはMA-L / MA-M / MA-Sの3種類を取得し、MACアドレスの最長一致でメーカーを照合します。
+- IEEE公式CSVに接続できない場合は公開ミラーを試し、両方に失敗した場合は既存キャッシュを保持します。
+- DBの形式・件数を確認してからAtomicFileで置き換えるため、途中失敗で正常なキャッシュを壊しません。
+- CSVの引用符・カンマ・複数行フィールドに対応しました。
+- メーカーDB更新中はボタンを無効化し、結果と失敗理由を表示します。
+- オンライン端末のExpandableListViewが外側のScrollViewにタッチ操作を奪われないようにし、一覧内を縦スクロールできます。
+
 ## ビルド
     cd android-agent
     gradle :app:testDebugUnitTest
@@ -45,6 +53,6 @@ AP一覧の取得にはAndroidの位置情報サービスもONにする必要が
 
 GitHub Actions:
 - Workflow: Android Network Scanner CI
-- Artifact: wifi-scanner-v2.0-debug-apk
+- Artifact: wifi-scanner-v2.1-debug-apk
 
 APKがビルド成功してもGalaxy A22 5G実機の動作確認を意味しません。画面OFF、10分スキャン、停止操作、AP一覧権限、別端末・別Wi-Fiで検証してください。

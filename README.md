@@ -1,4 +1,4 @@
-# WiFi Scanner 2.0 (Android preview)
+# WiFi Scanner 2.1 (Android preview)
 
 所有または明示的に調査許可を得たWi-Fi/LANを対象に、Android端末からローカル機器・公開サービスを調査するアプリです。
 
@@ -8,19 +8,26 @@
 - プライベートIPv4 /24〜/30の限定端末探索
 - mDNS / DNS-SDサービス検出（プリンター、AirPlay、Google Cast等）
 - SSDP / UPnP機器情報（メーカー、modelName、modelNumber等）
-- IEEE OUIメーカー照合（公開MA-L CSVを端末内キャッシュ）
+- IEEE MA-L / MA-M / MA-S OUIメーカー照合（公式CSVと予備ミラー、端末内キャッシュ）
 - HTTP / SSH / FTP等の限定バナー取得
 - NetBIOS Node Statusによるホスト名取得（応答する機器のみ）
 - 任意の既知SNMP読み取りコミュニティを使ったSNMPv2c GET（総当たりなし）
 - 根拠と信頼度を付けたOS・機器種別・機種候補表示
 - オンライン / オフライン候補 / 未確認の状態
-- 折りたたみ可能な端末ツリー、前回スキャン比較
+- スクロール可能な折りたたみ端末ツリー、前回スキャン比較
 - 周辺Wi-Fi AP・チャンネル・RSSIの表示
 - IPv6アドレス表示、mDNSで見つかったIPv6端末の記録
 - JSON / CSV共有、Gatewayごとの履歴
 
+## v2.1 の修正
+- メーカーDB更新をMA-L / MA-M / MA-Sの3レジストリに対応。
+- IEEE公式CSVが取得できない場合に公開ミラーへフォールバックし、既存キャッシュを保護。
+- 取得CSVを検証してから原子的に保存し、破損・途中ダウンロードによるDB消失を防止。
+- オンライン端末一覧の縦スクロールを修正。
+- DB更新ボタンの二重実行を防ぎ、成功・失敗状態を画面に反映。
+
 ## ビルド・検証
-GitHub Actions の Android Network Scanner CI がGradle検証、Unit Test、Debug APKをビルドします。成功したRunのArtifact wifi-scanner-v2.0-debug-apk からAPKを取得できます。
+GitHub Actions の Android Network Scanner CI がGradle検証、Unit Test、Debug APKをビルドします。成功したRunのArtifact wifi-scanner-v2.1-debug-apk からAPKを取得できます。
 
 ## 識別精度について
 OS / 機種名の推定はNmapの完全なOSフィンガープリントと同一ではありません。通常のAndroidアプリではraw packetを扱うNmap -O方式をそのまま実行できません。MAC OUIはメーカーの割当情報であり、製品機種を示しません。ポート番号のみでOSや型番を断定しません。UPnP/SNMP/mDNS/サービスバナーなど機器自身が返した情報がある場合に、根拠と信頼度を表示します。

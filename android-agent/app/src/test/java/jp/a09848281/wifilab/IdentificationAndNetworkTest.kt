@@ -34,6 +34,34 @@ class IdentificationAndNetworkTest {
         assertEquals("中", result.getString("confidence"))
     }
 
+    @Test fun ouiCsvParsesAllRegistrySizesQuotedFieldsAndMultilineAddresses() {
+        val csv = """Registry,Assignment,Organization Name,Organization Address
+MA-L,AABBCC,"Example, Inc.","Road, Town"
+MA-M,AABBCCD,"Medium Vendor","Address
+Suite 2"
+MA-S,AABBCCD12,"Small ""Devices"" Co.","Address"
+"""
+        val parsed = OuiDatabase.parseCsv(csv)
+        assertEquals("Example, Inc.", parsed["AABBCC"])
+        assertEquals("Medium Vendor", parsed["AABBCCD"])
+        assertEquals("Small \"Devices\" Co.", parsed["AABBCCD12"])
+    }
+
+    @Test fun ouiLookupPrefersMostSpecificAssignment() {
+        val registry = mapOf(
+            "AABBCC" to "MA-L vendor",
+            "AABBCCD" to "MA-M vendor",
+            "AABBCCD12" to "MA-S vendor"
+        )
+        assertEquals("MA-S vendor", OuiDatabase.lookupIn(registry, "AA:BB:CC:D1:2F:44"))
+        assertEquals("MA-M vendor", OuiDatabase.lookupIn(registry, "AA:BB:CC:D1:FF:44"))
+        assertEquals("MA-L vendor", OuiDatabase.lookupIn(registry, "AA:BB:CC:FF:FF:44"))
+    }
+
+    @Test fun ouiParserRejectsNonCsvResponses() {
+        assertTrue(OuiDatabase.parseCsv("<html>temporary error</html>").isEmpty())
+    }
+
     @Test fun channelMappingCovers2Ghz5GhzAnd6Ghz() {
         assertEquals(1, WifiChannelScanner.channel(2412))
         assertEquals(14, WifiChannelScanner.channel(2484))
